@@ -26,6 +26,8 @@ import type {
   CatalogToolState,
   ToolKeyGrant,
   ToolKeyRecord,
+  TotpSetup,
+  TotpStatus,
 } from '../shared/types'
 
 const call = <T>(channel: string, ...args: unknown[]): Promise<Result<T>> => ipcRenderer.invoke(channel, ...args)
@@ -63,7 +65,7 @@ const api = {
     session: () => call<SessionInfo>('auth:session'),
     refresh: () => call<SessionInfo>('auth:refresh'),
     activate: (key: string) => call<SessionInfo>('auth:activate', key),
-    adminLogin: (u: string, p: string) => call<SessionInfo>('auth:adminLogin', u, p),
+    adminLogin: (u: string, p: string, code?: string) => call<SessionInfo>('auth:adminLogin', u, p, code ?? ''),
     logout: () => call<SessionInfo>('auth:logout'),
     onChanged: (cb: (s: SessionInfo) => void) => on('session:changed', cb),
   },
@@ -136,6 +138,10 @@ const api = {
     updatePlans: (plans: PlanConfig[]) => call<PlanConfig[]>('admin:updatePlans', plans),
     updateSettings: (patch: Partial<Omit<AppSettings, 'plans'>>) => call<AppSettings>('admin:updateSettings', patch),
     changePassword: (u: string, oldP: string, newP: string) => call<true>('admin:changePassword', u, oldP, newP),
+    totpStatus: () => call<TotpStatus>('admin:totpStatus'),
+    totpSetup: () => call<TotpSetup>('admin:totpSetup'),
+    totpEnable: (code: string) => call<string[]>('admin:totpEnable', code),
+    totpDisable: (code: string) => call<true>('admin:totpDisable', code),
     resetUsage: (key?: string) => call<true>('admin:resetUsage', key),
     logs: () => call<LogEntry[]>('admin:logs'),
     exportKeys: (keys: string[]) => call<boolean>('admin:exportKeys', keys),

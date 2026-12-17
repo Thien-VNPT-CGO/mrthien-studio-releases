@@ -16,6 +16,8 @@ import type {
   PlanId,
   Result,
   SessionInfo,
+  TotpSetup,
+  TotpStatus,
 } from '../../shared/types'
 import { db } from '../database/db'
 import { license as local } from './license.service'
@@ -31,7 +33,11 @@ export interface LicenseBackend {
   getSession(): SessionInfo
   getSettings(): AppSettings
   activateKey(key: string): Promise<Result<SessionInfo>>
-  adminLogin(username: string, password: string): Promise<Result<SessionInfo>>
+  adminLogin(username: string, password: string, code?: string): Promise<Result<SessionInfo>>
+  totpStatus(): Promise<Result<TotpStatus>>
+  totpSetup(): Promise<Result<TotpSetup>>
+  totpEnable(code: string): Promise<Result<string[]>>
+  totpDisable(code: string): Promise<Result<true>>
   logout(): Promise<SessionInfo>
   ensureActive(): Promise<Result<SessionInfo>>
   consumeUse(reason: string): Promise<Result<SessionInfo>>
@@ -69,7 +75,11 @@ class OfflineBackend implements LicenseBackend {
   getSession = () => local.getSession()
   getSettings = () => db.get().settings
   activateKey = async (k: string) => local.activateKey(k)
-  adminLogin = async (u: string, p: string) => local.adminLogin(u, p)
+  adminLogin = async (u: string, p: string, c?: string) => local.adminLogin(u, p, c)
+  totpStatus = async () => local.totpStatus()
+  totpSetup = async () => local.totpSetup()
+  totpEnable = async (c: string) => local.totpEnable(c)
+  totpDisable = async (c: string) => local.totpDisable(c)
   logout = async () => local.logout()
   ensureActive = async () => local.ensureActive()
   consumeUse = async (r: string) => local.consumeUse(r)
@@ -125,7 +135,11 @@ class OnlineBackend implements LicenseBackend {
   getSession = () => this.r.getSession()
   getSettings = () => this.r.getSettings()
   activateKey = (k: string) => this.r.activateKey(k)
-  adminLogin = (u: string, p: string) => this.r.adminLogin(u, p)
+  adminLogin = (u: string, p: string, c?: string) => this.r.adminLogin(u, p, c)
+  totpStatus = () => this.r.totpStatus()
+  totpSetup = () => this.r.totpSetup()
+  totpEnable = (c: string) => this.r.totpEnable(c)
+  totpDisable = (c: string) => this.r.totpDisable(c)
   logout = () => this.r.logout()
   ensureActive = () => this.r.ensureActive()
   consumeUse = (reason: string) => this.r.consumeUse(reason)

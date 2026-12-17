@@ -20,6 +20,8 @@ export default function LoginActivation({ session, settings, onLoggedIn }: Props
   const [username, setUsername] = useState('admin')
   const [password, setPassword] = useState('')
   const [showPass, setShowPass] = useState(false)
+  const [step, setStep] = useState<'password' | '2fa'>('password')
+  const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(session.warning ?? '')
   const [hwidAlert, setHwidAlert] = useState(!!session.warning?.startsWith('CẢNH BÁO BẢO MẬT'))
@@ -42,12 +44,22 @@ export default function LoginActivation({ session, settings, onLoggedIn }: Props
     e.preventDefault()
     setBusy(true)
     setError('')
-    const r = await window.api.auth.adminLogin(username, password)
+    const r = await window.api.auth.adminLogin(username, password, step === '2fa' ? code : undefined)
     setBusy(false)
     if (r.ok) {
       toast('success', 'Đăng nhập Admin thành công.')
       onLoggedIn(r.data)
+    } else if (r.code === 'TWO_FACTOR_REQUIRED' && step === 'password') {
+      setStep('2fa')
+      setCode('')
+      setError('')
     } else setError(r.error)
+  }
+
+  const resetAdminStep = () => {
+    setStep('password')
+    setCode('')
+    setError('')
   }
 
   const plans = settings.plans.filter((p) => p.id !== 'lifetime')
@@ -119,6 +131,8 @@ export default function LoginActivation({ session, settings, onLoggedIn }: Props
                 onClick={() => {
                   setTab(id)
                   setError('')
+                  setStep('password')
+                  setCode('')
                 }}
                 className={cx(
                   'relative flex items-center justify-center gap-2 rounded-lg py-2 text-sm font-semibold transition',
@@ -169,6 +183,8 @@ export default function LoginActivation({ session, settings, onLoggedIn }: Props
                 onSubmit={submitAdmin}
                 className="mt-6 space-y-4"
               >
+                {step === 'password' ? (
+                  <>
                 {!online && (
                   <div>
                     <label className="label">Tài khoản Admin</label>
@@ -198,6 +214,41 @@ export default function LoginActivation({ session, settings, onLoggedIn }: Props
                 <button className="btn-primary w-full py-3" disabled={busy || !password}>
                   {busy ? <Loader2 size={18} className="animate-spin" /> : <UserCog size={18} />} Đăng nhập
                 </button>
+                  </>
+                ) : (
+                  <>
+                    <div className="rounded-xl border border-brand/30 bg-brand/10 px-3.5 py-3 text-sm text-ink-body flex items-start gap-2.5">
+                      <ShieldCheck size={18} className="text-brand shrink-0 mt-0.5" />
+                      <div>
+                        <div className="font-semibold text-ink">Xác thực 2 lớp (2FA)</div>
+                        <div className="text-xs text-ink-muted mt-0.5">
+                          Nhập mã 6 số từ ứng dụng Authenticator (Google Authenticator, Authy...) hoặc mã khôi phục dự phòng.
+                        </div>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="label">Mã xác thực 2FA</label>
+                      <input
+                        className="input font-mono tracking-[0.3em] text-center text-lg py-3"
+                        placeholder="123456"
+                        inputMode="text"
+                        autoComplete="one-time-code"
+                        maxLength={20}
+                        value={code}
+                        onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^0-9A-Z-]/g, ''))}
+                        autoFocus
+                      />
+                      <p className="mt-1.5 text-[11px] text-ink-muted">Mã khôi phục có dạng XXXX-XXXX (mỗi mã chỉ dùng được 1 lần).</p>
+                    </div>
+                    {error && <div className="rounded-xl border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-sm text-danger">{error}</div>}
+                    <button className="btn-primary w-full py-3" disabled={busy || !code.trim()}>
+                      {busy ? <Loader2 size={18} className="animate-spin" /> : <ShieldCheck size={18} />} Xác nhận 2FA
+                    </button>
+                    <button type="button" className="btn-ghost w-full" disabled={busy} onClick={resetAdminStep}>
+                      Quay lại nhập mật khẩu
+                    </button>
+                  </>
+                )}
               </motion.form>
             )}
           </AnimatePresence>

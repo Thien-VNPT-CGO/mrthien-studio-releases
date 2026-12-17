@@ -130,6 +130,12 @@ const api = async (method, url, body, headers = {}) => {
   return json
 }
 
+try {
+  await api('GET', `/repos/${repo}`)
+} catch (e) {
+  die(`Không truy cập được kho phát hành ${repo}: ${e.message}\nKiểm tra "updateUrl" trong license-server.json (đúng owner/repo) và quyền của GITHUB_TOKEN.`)
+}
+
 const tag = `v${version}`
 try {
   await api('GET', `/repos/${repo}/releases/tags/${tag}`)

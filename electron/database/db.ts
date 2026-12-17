@@ -21,6 +21,14 @@ export interface AdminAccount {
   username: string
   salt: string
   passwordHash: string
+  /** Khóa bí mật TOTP (Base32) — null nếu chưa thiết lập */
+  totpSecret: string | null
+  /** Đã bật xác thực 2 lớp (TOTP) */
+  totpEnabled: boolean
+  /** SHA-256 (hex) của các mã khôi phục dùng 1 lần */
+  totpRecovery: string[]
+  /** Bước thời gian TOTP đã dùng gần nhất (chống dùng lại mã) */
+  totpLastStep: number | null
 }
 
 export interface LocalLicense {
@@ -164,7 +172,15 @@ function defaultData(): DbSchema {
       defaultFlowUrl: DEFAULT_FLOW_URL,
       plans: DEFAULT_PLANS.map((p) => ({ ...p })),
     },
-    admin: { username: 'admin', salt, passwordHash: hash },
+    admin: {
+      username: 'admin',
+      salt,
+      passwordHash: hash,
+      totpSecret: null,
+      totpEnabled: false,
+      totpRecovery: [],
+      totpLastStep: null,
+    },
     license: null,
     session: { mode: null, username: null },
     remote: {
@@ -246,6 +262,11 @@ class Database {
   private migrate(parsed: Partial<DbSchema>): DbSchema {
     const base = defaultData()
     const merged: DbSchema = { ...base, ...parsed } as DbSchema
+    merged.admin = { ...base.admin, ...(parsed.admin ?? {}) }
+    merged.admin.totpSecret = merged.admin.totpSecret ?? null
+    merged.admin.totpEnabled = merged.admin.totpEnabled === true
+    merged.admin.totpRecovery = Array.isArray(merged.admin.totpRecovery) ? merged.admin.totpRecovery : []
+    merged.admin.totpLastStep = typeof merged.admin.totpLastStep === 'number' ? merged.admin.totpLastStep : null
     merged.remote = { ...base.remote, ...(parsed.remote ?? {}) }
     merged.settings = { ...base.settings, ...(parsed.settings ?? {}) }
     merged.settings.payment = { ...base.settings.payment, ...(parsed.settings?.payment ?? {}) }

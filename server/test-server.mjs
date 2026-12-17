@@ -138,6 +138,95 @@ const logs = await rpc(db, 'adm_logs', { p_secret: 'MatKhauMoi@2027', p_hwid: HW
 check('logs available', logs.ok && logs.data.length > 10)
 await A('adm_delete', { p_key: kb })
 
+// ---------- Xác thực 2 lớp (2FA/TOTP) ----------
+{
+  const crypto = await import('node:crypto')
+  const SEC = 'MatKhauMoi@2027'
+  const b32decode = (s) => {
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+    let buf = 0
+    let bits = 0
+    const out = []
+    for (const ch of s.toUpperCase().replace(/[^A-Z2-7]/g, '')) {
+      buf = (buf << 5) | alphabet.indexOf(ch)
+      bits += 5
+      if (bits >= 8) {
+        bits -= 8
+        out.push((buf >> bits) & 255)
+        buf &= (1 << bits) - 1
+      }
+    }
+    return Buffer.from(out)
+  }
+  const totp = (secret, st) => {
+    const msg = Buffer.alloc(8)
+    msg.writeBigUInt64BE(BigInt(st))
+    const h = crypto.createHmac('sha1', b32decode(secret)).update(msg).digest()
+    const off = h[h.length - 1] & 15
+    const bin = ((h[off] & 127) << 24) | (h[off + 1] << 16) | (h[off + 2] << 8) | h[off + 3]
+    return String(bin % 1000000).padStart(6, '0')
+  }
+  const step = () => Math.floor(Date.now() / 1000 / 30)
+  const T = (fn, extra = {}) => rpc(db, fn, { p_secret: SEC, p_hwid: HW_ADMIN, ...extra })
+
+  const priv2 = await db.query(`select has_function_privilege('anon', 'public._totp_code(text,bigint)', 'execute') as a,
+    has_function_privilege('anon', 'public._adm_verify_2fa(text,text)', 'execute') as b,
+    has_function_privilege('anon', 'public._totp_b32(text)', 'execute') as c,
+    has_function_privilege('anon', 'public.adm_totp_status(text,text)', 'execute') as d`)
+  check('2fa: internal helpers hidden, totp RPC exposed', !priv2.rows[0].a && !priv2.rows[0].b && !priv2.rows[0].c && priv2.rows[0].d, priv2.rows[0])
+
+  const st0 = await T('adm_totp_status')
+  check('2fa: initially disabled', st0.ok && st0.data.enabled === false && st0.data.recoveryLeft === 0, st0)
+  const setup = await T('adm_totp_setup')
+  check('2fa: setup returns base32 secret', setup.ok && /^[A-Z2-7]{32}$/.test(setup.data.secret), setup)
+  const secret = setup.data.secret
+  const validNow = totp(secret, step())
+  const wrong = validNow === '000000' ? '111111' : '000000'
+  check('2fa: enable rejects wrong code', !(await T('adm_totp_enable', { p_code: wrong })).ok)
+  const en = await T('adm_totp_enable', { p_code: validNow })
+  check('2fa: enable returns 8 recovery codes', en.ok && Array.isArray(en.data) && en.data.length === 8 && en.data.every((c) => /^[A-Z2-7]{4}-[A-Z2-7]{4}$/.test(c)), en)
+
+  const need = await rpc(db, 'adm_login', { p_secret: SEC, p_hwid: HW_ADMIN })
+  check('2fa: password only -> TWO_FACTOR_REQUIRED', !need.ok && need.code === 'TWO_FACTOR_REQUIRED', need)
+  check('2fa: login wrong code rejected', !(await rpc(db, 'adm_login', { p_secret: SEC, p_hwid: HW_ADMIN, p_totp: wrong })).ok)
+  const codeNext = totp(secret, step() + 1)
+  const login2 = await rpc(db, 'adm_login', { p_secret: SEC, p_hwid: HW_ADMIN, p_totp: codeNext })
+  check('2fa: login with TOTP issues session token', login2.ok && /^adm1\./.test(login2.data.token) && login2.data.twoFactorEnabled === true, login2)
+  const token = login2.data.token
+  const st1 = await rpc(db, 'adm_totp_status', { p_secret: token, p_hwid: HW_ADMIN })
+  check('2fa: status enabled + 8 recovery left', st1.ok && st1.data.enabled === true && st1.data.recoveryLeft === 8, st1)
+  check('2fa: raw password rejected on admin RPC while enabled', (await rpc(db, 'adm_list', { p_secret: SEC, p_hwid: HW_ADMIN })).code === 'TWO_FACTOR_REQUIRED')
+  check('2fa: session token works on admin RPC', (await rpc(db, 'adm_list', { p_secret: token, p_hwid: HW_ADMIN })).ok)
+  check('2fa: session token tied to machine', !(await rpc(db, 'adm_list', { p_secret: token, p_hwid: HW_A })).ok)
+  check('2fa: TOTP code cannot be replayed', !(await rpc(db, 'adm_login', { p_secret: SEC, p_hwid: HW_ADMIN, p_totp: codeNext })).ok)
+  check('2fa: change secret with token requires old password', !(await rpc(db, 'adm_change_secret', { p_secret: token, p_hwid: HW_ADMIN, p_new: 'AnotherPass@2027', p_old: 'sai' })).ok)
+
+  // Phiên phụ (cấp lại từ token) rồi đăng xuất: token của phiên phụ mất hiệu lực, phiên chính vẫn dùng được
+  const login3 = await rpc(db, 'adm_login', { p_secret: token, p_hwid: HW_ADMIN })
+  check('2fa: session token can open another session', login3.ok && /^adm1\./.test(login3.data.token) && login3.data.token !== token, login3)
+  const outRes = await rpc(db, 'adm_logout', { p_secret: login3.data.token, p_hwid: HW_ADMIN })
+  check('2fa: admin logout ok', outRes.ok && outRes.data === true, outRes)
+  check('2fa: logged-out token rejected', (await rpc(db, 'adm_list', { p_secret: login3.data.token, p_hwid: HW_ADMIN })).code === 'FORBIDDEN')
+  check('2fa: other session still valid after logout', (await rpc(db, 'adm_list', { p_secret: token, p_hwid: HW_ADMIN })).ok)
+
+  const rec1 = en.data[0]
+  const loginRec = await rpc(db, 'adm_login', { p_secret: SEC, p_hwid: HW_ADMIN, p_totp: rec1 })
+  check('2fa: recovery code login ok', loginRec.ok, loginRec)
+  check('2fa: recovery code single-use', !(await rpc(db, 'adm_login', { p_secret: SEC, p_hwid: HW_ADMIN, p_totp: rec1 })).ok)
+  const st2 = await rpc(db, 'adm_totp_status', { p_secret: token, p_hwid: HW_ADMIN })
+  check('2fa: recovery count decremented', st2.ok && st2.data.enabled === true && st2.data.recoveryLeft === 7, st2)
+
+  const mk = await rpc(db, 'adm_login', { p_secret: kl, p_hwid: HW_ADMIN })
+  check('2fa: Master Key still works as break-glass (no 2FA)', mk.ok, mk)
+  check('2fa: Master Key admin RPC works while 2FA on', (await rpc(db, 'adm_list', { p_secret: kl, p_hwid: HW_ADMIN })).ok)
+
+  const dis = await rpc(db, 'adm_totp_disable', { p_secret: token, p_hwid: HW_ADMIN, p_code: en.data[1] })
+  check('2fa: disable with recovery code', dis.ok, dis)
+  const st3 = await T('adm_totp_status')
+  check('2fa: status disabled after disable', st3.ok && st3.data.enabled === false && st3.data.recoveryLeft === 0, st3)
+  check('2fa: password login works again after disable', (await rpc(db, 'adm_login', { p_secret: SEC, p_hwid: HW_ADMIN })).ok)
+}
+
 // Chống dò mật khẩu admin
 const HW_X = 'DEAD-BEEF-DEAD-BEEF-DEAD-BEEF-DEAD-BEEF'
 for (let i = 0; i < 10; i++) await rpc(db, 'adm_login', { p_secret: 'doan' + i, p_hwid: HW_X })

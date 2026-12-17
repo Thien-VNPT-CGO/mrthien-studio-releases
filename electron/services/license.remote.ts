@@ -16,10 +16,13 @@ import type {
   PlanId,
   Result,
   SessionInfo,
+  TotpSetup,
+  TotpStatus,
 } from '../../shared/types'
 import { db, type RemoteConfig, type RemoteLicenseInfo } from '../database/db'
 import { normalizeKey } from './license.service'
 import type { ServerConfig } from './server-config'
+import { otpauthUrl } from './totp.service'
 
 const DAY = 24 * 60 * 60 * 1000
 const SYNC_EVERY = 5 * 60 * 1000
@@ -74,7 +77,11 @@ const ACTION_LABEL: Record<string, [LogEntry['type'], string]> = {
   use: ['tool', 'Dùng 1 lượt'],
   use_offline: ['tool', 'Đồng bộ lượt dùng khi mất mạng'],
   admin_login: ['admin', 'Admin đăng nhập'],
-  admin_fail: ['admin', 'Admin nhập sai mật khẩu'],
+  admin_logout: ['admin', 'Admin đăng xuất'],
+  admin_fail: ['admin', 'Admin nhập sai mật khẩu hoặc mã 2FA'],
+  admin_totp_enable: ['admin', 'Bật xác thực 2 lớp (2FA)'],
+  admin_totp_disable: ['admin', 'Tắt xác thực 2 lớp (2FA)'],
+  admin_totp_recovery: ['admin', 'Dùng mã khôi phục 2FA'],
   admin_generate: ['admin', 'Tạo mã'],
   admin_extend: ['admin', 'Gia hạn'],
   admin_ban: ['admin', 'Khóa mã'],
@@ -338,12 +345,17 @@ export class RemoteLicenseService {
     return ok(this.getSession())
   }
 
-  async adminLogin(_username: string, password: string): Promise<Result<SessionInfo>> {
-    const r = await this.rpc<true>('adm_login', { p_secret: password, p_hwid: this.hwid })
+  async adminLogin(_username: string, password: string, code?: string): Promise<Result<SessionInfo>> {
+    const args: Record<string, unknown> = { p_secret: password, p_hwid: this.hwid }
+    if (code && code.trim()) args.p_totp = code.trim()
+    const r = await this.rpc<{ token?: string; twoFactorEnabled?: boolean } | true>('adm_login', args)
     if (!r.ok) return r
+    // Server cũ trả `true`; server mới trả token phiên Admin (adm1....) sống 12 giờ sau khi qua 2FA
+    const token = r.data === true ? password : r.data.token
+    if (!token) return fail('SYSTEM', 'Server không trả về phiên đăng nhập Admin.')
     db.update((d) => {
       d.session = { mode: 'admin', username: 'Admin server' }
-      d.remote = { ...d.remote, key: null, token: null, info: null, pending: 0, adminSecret: password, warning: null, syncedAt: Date.now() }
+      d.remote = { ...d.remote, key: null, token: null, info: null, pending: 0, adminSecret: token, warning: null, syncedAt: Date.now() }
     })
     db.log('auth', 'Admin server đăng nhập')
     void this.refreshConfig()
@@ -351,8 +363,12 @@ export class RemoteLicenseService {
   }
 
   async logout(): Promise<SessionInfo> {
+    const s = db.get().session
     const r = db.get().remote
-    if (db.get().session.mode === 'license' && r.key && r.token) {
+    if (s.mode === 'admin' && r.adminSecret?.startsWith('adm1.')) {
+      // Hủy phiên Admin trên server để token không còn dùng được sau khi đăng xuất
+      await this.rpc('adm_logout', { p_secret: r.adminSecret, p_hwid: this.hwid })
+    } else if (s.mode === 'license' && r.key && r.token) {
       // Gửi nốt lượt dùng còn nợ rồi hủy phiên trên server
       if (r.pending > 0) await this.rpc('lic_validate', { p_key: r.key, p_hwid: this.hwid, p_token: r.token, p_pending: r.pending })
       await this.rpc('lic_logout', { p_key: r.key, p_hwid: this.hwid, p_token: r.token })
@@ -537,10 +553,30 @@ export class RemoteLicenseService {
   }
 
   async changeAdminPassword(_username: string, oldPass: string, newPass: string): Promise<Result<true>> {
-    const r = await this.rpc<true>('adm_change_secret', { p_secret: oldPass, p_hwid: this.hwid, p_new: newPass })
-    if (!r.ok) return r.code === 'FORBIDDEN' ? fail('FORBIDDEN', 'Mật khẩu hiện tại không đúng.') : r
-    if (db.get().session.mode === 'admin') db.update((d) => (d.remote.adminSecret = newPass))
-    return ok(true)
+    const r = await this.rpc<true>('adm_change_secret', this.adminArgs({ p_new: newPass, p_old: oldPass }))
+    return r.ok ? ok(true) : r
+  }
+
+  async totpStatus(): Promise<Result<TotpStatus>> {
+    const r = await this.rpc<TotpStatus>('adm_totp_status', this.adminArgs())
+    return r.ok ? ok(r.data) : r
+  }
+
+  async totpSetup(): Promise<Result<TotpSetup>> {
+    const r = await this.rpc<{ secret: string }>('adm_totp_setup', this.adminArgs())
+    if (!r.ok) return r
+    const secret = r.data.secret
+    return ok({ secret, otpauthUrl: otpauthUrl(secret, 'Admin') })
+  }
+
+  async totpEnable(code: string): Promise<Result<string[]>> {
+    const r = await this.rpc<string[]>('adm_totp_enable', this.adminArgs({ p_code: code }))
+    return r.ok ? ok(r.data) : r
+  }
+
+  async totpDisable(code: string): Promise<Result<true>> {
+    const r = await this.rpc<true>('adm_totp_disable', this.adminArgs({ p_code: code }))
+    return r.ok ? ok(true) : r
   }
 
   // ---------------- Kho tool tập trung ----------------

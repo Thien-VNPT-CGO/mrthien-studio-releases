@@ -77,7 +77,8 @@ class UpdaterService {
     })
     autoUpdater.on('error', (e) => {
       this.checking = false
-      this.set({ state: 'error', error: friendlyError(e) })
+      if (isNoReleaseError(e)) this.set({ state: 'none', version: app.getVersion(), error: null })
+      else this.set({ state: 'error', error: friendlyError(e) })
     })
 
     setTimeout(() => void this.check(), 4000)
@@ -101,7 +102,8 @@ class UpdaterService {
       await this.loadPolicy()
       await autoUpdater.checkForUpdates()
     } catch (e) {
-      this.set({ state: 'error', error: friendlyError(e) })
+      if (isNoReleaseError(e)) this.set({ state: 'none', version: app.getVersion(), error: null })
+      else this.set({ state: 'error', error: friendlyError(e) })
     } finally {
       this.checking = false
       this.set({ checkedAt: Date.now() })
@@ -139,6 +141,16 @@ class UpdaterService {
     this.status = { ...this.status, ...patch }
     this.listener?.(this.get())
   }
+}
+
+/**
+ * Máy chủ cập nhật chưa có bản phát hành nào (latest.yml trả 404, repo chưa có release)
+ * => coi như đang dùng bản mới nhất, KHÔNG báo lỗi đỏ.
+ */
+function isNoReleaseError(e: unknown): boolean {
+  const m = (e as Error)?.message ?? String(e)
+  if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|net::/i.test(m)) return false
+  return /\b404\b/.test(m) || /cannot find.*latest\.yml|latest\.yml.*not\s*found/i.test(m)
 }
 
 function friendlyError(e: unknown): string {

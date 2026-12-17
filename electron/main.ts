@@ -154,8 +154,8 @@ function registerIpc(): void {
     broadcastSession()
     return r
   })
-  handle('auth:adminLogin', async (u: string, p: string) => {
-    const r = await lic().adminLogin(String(u), String(p))
+  handle('auth:adminLogin', async (u: string, p: string, code?: string | null) => {
+    const r = await lic().adminLogin(String(u), String(p), code ? String(code) : undefined)
     broadcastSession()
     return r
   })
@@ -346,6 +346,14 @@ function registerIpc(): void {
   admin('admin:updateSettings', (patch: Partial<Omit<AppSettings, 'plans'>>) => lic().updateSettings(patch))
   admin('admin:changePassword', async (u: string, oldP: string, newP: string) => {
     const r = await lic().changeAdminPassword(String(u), String(oldP), String(newP))
+    broadcastSession()
+    return r
+  })
+  admin('admin:totpStatus', () => lic().totpStatus())
+  admin('admin:totpSetup', () => lic().totpSetup())
+  admin('admin:totpEnable', (code: string) => lic().totpEnable(String(code ?? '')))
+  admin('admin:totpDisable', async (code: string) => {
+    const r = await lic().totpDisable(String(code ?? ''))
     broadcastSession()
     return r
   })

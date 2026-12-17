@@ -5,7 +5,7 @@
 - **Kho Tool AI**: tích hợp & khởi chạy file `.exe/.bat/.cmd`, tự trích icon, trạng thái Đang chạy / Sẵn sàng, tắt tiến trình.
 - **Multi-Chrome Google Flow**: mỗi profile là một thư mục `--user-data-dir` riêng (cookie/session độc lập), mở từng profile hoặc hàng loạt có delay, xếp cửa sổ dạng lưới, mở tab mới, đổi tên, xóa.
 - **Gói cước & lượt dùng**: 6 gói (Trải nghiệm → Vĩnh viễn), lượt dùng tự reset lúc 00:00, tự khóa khi hết hạn và hiện bảng giá, nhập mã mới thì **cộng dồn** hạn dùng.
-- **Admin Dashboard**: tạo mã `MRTHIEN-XXXX-XXXX-XXXX`, quản lý key (gia hạn, khóa, reset HWID, xuất CSV), sửa giá / lượt dùng, cài đặt thanh toán, đổi mật khẩu, nhật ký.
+- **Admin Dashboard**: tạo mã `MRTHIEN-XXXX-XXXX-XXXX`, quản lý key (gia hạn, khóa, reset HWID, xuất CSV), sửa giá / lượt dùng, cài đặt thanh toán, đổi mật khẩu, **xác thực 2 lớp (2FA/TOTP)**, nhật ký.
 - **Khóa máy HWID**: UUID Mainboard + CPU ProcessorId + Serial ổ cứng + Serial Mainboard → SHA-256. Sai máy → popup cảnh báo + nút mở Zalo Admin `0941615312` + copy HWID.
 
 ## 1. Cài đặt
@@ -85,11 +85,12 @@ Khi app có file `license-server.json` lúc build, mọi kiểm tra bản quyề
 - Mất mạng: khách vẫn dùng tiếp tối đa **6 giờ**. Lượt dùng được ghi nợ rồi gửi lên khi có mạng lại. Quá 6 giờ thì app tạm khóa.
 - Bảng giá, Zalo, thông tin chuyển khoản và phân quyền chỉnh trong Admin được lưu trên server, áp dụng cho mọi máy.
 - Admin đăng nhập bằng **mật khẩu Admin server** (≥ 10 ký tự) hoặc **Master Key Vĩnh viễn**. Sai 10 lần trong 15 phút thì máy đó bị khóa đăng nhập 15 phút.
+- Khi bật **2FA**, sau khi nhập đúng mật khẩu Admin sẽ phải nhập thêm mã 6 số từ ứng dụng Authenticator. Sau khi qua 2FA, server cấp **phiên Admin** (token sống 12 giờ, gắn với máy đang đăng nhập) — xem mục 6e.
 
 ### Triển khai (khoảng 10 phút, gói Supabase miễn phí là đủ)
 
 1. Tạo project tại https://supabase.com (chọn region Singapore cho nhanh).
-2. Vào **SQL Editor → New query**, dán toàn bộ `server/supabase/schema.sql` rồi bấm **Run**.
+2. Vào **SQL Editor → New query**, dán toàn bộ `server/supabase/schema.sql` rồi bấm **Run**. Project đã chạy `schema.sql` từ trước: chỉ cần dán thêm [server/supabase/004_admin_2fa.sql](server/supabase/004_admin_2fa.sql) (và `002`, `003` nếu chưa chạy) rồi Run.
 3. Đặt mật khẩu Admin server, chạy riêng trong SQL Editor:
    ```sql
    select public.lic_setup_admin('MatKhauAdminCuaBan@2026');
@@ -103,7 +104,7 @@ Khi app có file `license-server.json` lúc build, mọi kiểm tra bản quyề
 
 Ghi chú bảo mật:
 
-- Publishable/anon key được nhúng trong app, đó là thiết kế bình thường của Supabase. Key này **chỉ** gọi được các hàm `lic_*` / `adm_*`. Mọi bảng đều bật RLS và bị thu hồi quyền truy cập trực tiếp. Hàm `adm_*` luôn đòi mật khẩu Admin.
+- Publishable/anon key được nhúng trong app, đó là thiết kế bình thường của Supabase. Key này **chỉ** gọi được các hàm `lic_*` / `adm_*`. Mọi bảng đều bật RLS và bị thu hồi quyền truy cập trực tiếp. Hàm `adm_*` luôn đòi phiên Admin / mật khẩu Admin / Master Key Vĩnh viễn.
 - Bản đã đóng gói bỏ qua biến môi trường, nên khách không thể trỏ app sang server giả.
 - Mã tạo ở chế độ offline **không** tồn tại trên server. Chuyển sang online thì cần tạo mã mới cho khách.
 - Muốn đổi mật khẩu Admin server: dùng Admin → Tài khoản, hoặc chạy lại bước 3 trong SQL Editor (khi quên mật khẩu).
@@ -117,7 +118,7 @@ npm run server:test
 npm run server:dev -- --admin=MatKhauAdmin@2026 --data=memory
 ```
 
-Lệnh đầu chạy 71 bài kiểm tra SQL. Lệnh sau mở server giả lập Supabase (PGlite) tại `http://127.0.0.1:54321`, apikey `dev-anon-key`. Bỏ `--data=memory` nếu muốn giữ dữ liệu trong `server/.pgdata`. Rồi chạy app ở chế độ dev trỏ vào server đó:
+Lệnh đầu chạy 97 bài kiểm tra SQL. Lệnh sau mở server giả lập Supabase (PGlite) tại `http://127.0.0.1:54321`, apikey `dev-anon-key`. Bỏ `--data=memory` nếu muốn giữ dữ liệu trong `server/.pgdata`. Rồi chạy app ở chế độ dev trỏ vào server đó:
 
 ```powershell
 $env:MRTHIEN_LICENSE_URL='http://127.0.0.1:54321'; $env:MRTHIEN_LICENSE_KEY='dev-anon-key'; npm run dev
@@ -158,6 +159,8 @@ File cập nhật được lưu trên **GitHub Releases** (miễn phí, mỗi fi
 
 Script đẩy bộ cài, `.blockmap`, `policy.json` và `latest.yml` lên một release nháp. Đủ file rồi mới công bố, nên máy khách không bao giờ tải phải bản thiếu file. Lần cập nhật sau, app chỉ tải phần đã thay đổi (blockmap), không tải lại cả 82 MB.
 
+Lần đầu tiên kho phát hành chưa có release nào thì `latest.yml` trả 404; app tự hiểu là **đang dùng bản mới nhất**, không báo lỗi. Sau khi chạy `npm run release` lần đầu, các bản sau sẽ tự cập nhật bình thường. Lưu ý `updateUrl` trong `license-server.json` phải trỏ đúng owner/repo thật (hiện tại là `Thien-VNPT-CGO/mrthien-studio-releases`), và bản đã cài trước khi sửa `updateUrl` cần cài lại thủ công một lần.
+
 > Bộ cài chưa có chữ ký số (code signing) nên Windows SmartScreen có thể cảnh báo khi cài lần đầu. Việc tự cập nhật vẫn chạy bình thường.
 
 ## 6d. Kho tool tập trung
@@ -197,6 +200,22 @@ Dùng cho tool của bên thứ ba mà mỗi máy cần một key. Bạn mua đ�
 5. Kho hết key thì khách nhận thông báo "tạm hết key" và **không bị trừ lượt**. Admin thấy số key trống ngay trên danh sách.
 6. Khách gia hạn bằng mã mới thì giữ nguyên key cũ. Khách hết hạn hoặc bị khóa được đánh dấu đỏ; bấm **Thu hồi** để đưa key về kho. Nếu key của nhà cung cấp bị khóa theo máy, nhớ reset key đó bên nhà cung cấp trước khi cấp cho người khác.
 
+## 6e. Xác thực 2 lớp (2FA) cho Admin
+
+Áp dụng cho **cả offline và online** (tab *Đăng nhập Admin*):
+
+- Chuẩn **TOTP (RFC 6238)**: khóa bí mật Base32, HMAC-SHA1, mã 6 số, chu kỳ 30 giây, chấp nhận lệch ±1 bước (khoảng 30 giây). Dùng ứng dụng bất kỳ như Google Authenticator, Authy, Microsoft Authenticator.
+- **Bật 2FA:** Admin Dashboard → **Tài khoản → Xác thực 2 lớp (2FA)** → **Bật xác thực 2 lớp** → quét mã QR (hoặc nhập khóa thủ công) → nhập mã 6 số để xác nhận. Sau khi bật, app hiển thị **8 mã khôi phục** dạng `XXXX-XXXX` — **chỉ hiện 1 lần**, hãy lưu nơi an toàn.
+- **Đăng nhập:** sau khi đúng mật khẩu, app hỏi thêm mã 6 số. Mất thiết bị thì nhập 1 mã khôi phục (mỗi mã dùng được 1 lần) vào cùng ô đó.
+- **Tắt 2FA:** cần nhập mã 2FA hoặc mã khôi phục còn hiệu lực để xác nhận.
+- Mã TOTP đã dùng không thể dùng lại (chống replay). Sai mã 10 lần trong 15 phút sẽ bị khóa đăng nhập tạm thời.
+- Đổi mật khẩu Admin khi đang dùng phiên 2FA / Master Key: vẫn phải nhập đúng mật khẩu hiện tại. Đổi mật khẩu xong, các phiên Admin khác (trên máy khác) bị hủy; phiên hiện tại vẫn tiếp tục dùng được.
+- **Online:** khóa bí mật TOTP và mã khôi phục (băm SHA-256) lưu trong bảng `lic_config` trên server; phiên Admin là token `adm1....` sống 12 giờ, gắn HWID máy đăng nhập, lưu trong dữ liệu đã mã hóa của app. Đăng xuất sẽ hủy token trên server.
+- **Master Key Vĩnh viễn** (online) là khóa khôi phục tối cao: vẫn đăng nhập Admin được khi đã bật 2FA mà không cần mã TOTP — dùng khi mất cả điện thoại lẫn mã khôi phục.
+- **Offline:** khóa bí mật và mã khôi phục (băm SHA-256) lưu trong `studio.db` (mã hóa AES-256-GCM); mã 6 số được kiểm tra ngay trong main process bằng `node:crypto`, không cần cài thêm module nào.
+- Quên/khôi phục online khi mất hết: chạy lại `select public.lic_setup_admin('MatKhauMoi@2026');` trong SQL Editor (đặt lại mật khẩu, **không** tự tắt 2FA — nếu vẫn còn mã khôi phục hoặc Master Key thì dùng để đăng nhập rồi tắt 2FA trong Admin; nếu mất hết, chạy thêm `update public.lic_config set totp_enabled = false, totp_secret = null, totp_recovery = '[]'::jsonb, totp_last_step = null where id = 1;`).
+- **Offline:** nếu mất cả thiết bị Authenticator lẫn 8 mã khôi phục thì không có cách khôi phục từ xa (dữ liệu nằm trên máy và đã mã hóa) — vì vậy hãy lưu mã khôi phục cẩn thận. Có thể tạo bộ mã khôi phục mới bằng cách tắt rồi bật lại 2FA khi vẫn còn mã cũ.
+
 ## 7. Dữ liệu được lưu ở đâu
 
 `%APPDATA%\mr-thien-studio-ai\data\`
@@ -216,6 +235,7 @@ electron/
     license.service.ts     # OFFLINE: mã ký HMAC, kích hoạt, cộng dồn, lượt dùng, admin
     license.remote.ts      # ONLINE: gọi RPC Supabase, đồng bộ, ân hạn mất mạng
     license.provider.ts    # Chọn chế độ offline/online theo license-server.json
+    totp.service.ts        # Sinh/kiểm tra mã 2FA (TOTP RFC 6238) + mã khôi phục (offline)
     server-config.ts       # Đọc cấu hình server + nguồn cập nhật
     updater.service.ts     # Tự cập nhật (electron-updater), bắt buộc cập nhật
     launcher.service.ts    # Chạy / dừng tool .exe (taskkill /T)
@@ -225,7 +245,7 @@ electron/
 shared/types.ts            # Kiểu dữ liệu dùng chung
 src/
   App.tsx, main.tsx, index.css
-  components/              # Titlebar, Sidebar, Topbar, ToolCard, Modal, HwidWarningModal...
+  components/              # Titlebar, Sidebar, Topbar, ToolCard, Modal, TwoFactorSection, HwidWarningModal...
   pages/                   # LoginActivation, ToolHub, ChromeFlow, Pricing, AdminPanel
 scripts/prepare-logo.ps1   # Sinh logo / icon.png / icon.ico
 server/
@@ -233,7 +253,8 @@ server/
   dev-server.mjs           # Server giả lập Supabase tại máy (PGlite)
   supabase/002_tools.sql   # Bổ sung kho tool cho project đã chạy schema.sql
   supabase/003_tool_keys.sql # Bổ sung kho key tool
-  test-server.mjs          # 71 bài kiểm tra SQL
+  supabase/004_admin_2fa.sql # Bổ sung 2FA (TOTP) + phiên Admin cho project đã chạy schema.sql
+  test-server.mjs          # 97 bài kiểm tra SQL (gồm 2FA)
 license-server.example.json # Mẫu cấu hình bật chế độ online + tự cập nhật
 scripts/publish-update.mjs # Phát hành bản cập nhật lên GitHub Releases
 ```

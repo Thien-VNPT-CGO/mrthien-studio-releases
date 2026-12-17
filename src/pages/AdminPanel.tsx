@@ -29,6 +29,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { PLAN_ORDER, type AppSettings, type InspectKeyResult, type KeyRecord, type KeyStatus, type LogEntry, type PlanConfig, type PlanId } from '../../shared/types'
 import CatalogAdmin from '../components/CatalogAdmin'
 import { useConfirm } from '../components/ConfirmDialog'
+import TwoFactorSection from '../components/TwoFactorSection'
 import Modal from '../components/Modal'
 import { useToast } from '../components/Toast'
 import Topbar from '../components/Topbar'
@@ -731,7 +732,7 @@ function AccountTab() {
   const [newP, setNewP] = useState('')
   const [confirmP, setConfirmP] = useState('')
   return (
-    <div className="max-w-lg">
+    <div className="max-w-lg space-y-5">
       <Section title={online ? 'Mật khẩu Admin server' : 'Tài khoản Admin'} icon={UserCog}>
         <div className="space-y-3">
           {!online && (
@@ -773,6 +774,9 @@ function AccountTab() {
               : 'Tài khoản mặc định khi cài mới: admin / Admin@123 — hãy đổi ngay sau khi cài.'}
           </p>
         </div>
+      </Section>
+      <Section title="Xác thực 2 lớp (2FA)" icon={ShieldCheck}>
+        <TwoFactorSection />
       </Section>
     </div>
   )

@@ -157,9 +157,25 @@ export type ErrorCode =
   | 'SESSION_REPLACED'
   | 'NETWORK'
   | 'NO_KEY'
+  | 'TWO_FACTOR_REQUIRED'
   | 'SYSTEM'
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string; code: ErrorCode }
+
+/** Trạng thái xác thực 2 lớp (TOTP) của tài khoản Admin */
+export interface TotpStatus {
+  enabled: boolean
+  /** Số mã khôi phục còn lại */
+  recoveryLeft: number
+}
+
+/** Thông tin thiết lập 2FA (hiển thị QR / nhập tay vào ứng dụng Authenticator) */
+export interface TotpSetup {
+  /** Khóa bí mật Base32 */
+  secret: string
+  /** URI otpauth://totp/... */
+  otpauthUrl: string
+}
 
 export interface DialogFilter {
   name: string

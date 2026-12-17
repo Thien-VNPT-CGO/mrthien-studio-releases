@@ -12,10 +12,18 @@
  * (Supabase / Firebase / API riêng) mà không phải sửa giao diện.
  */
 import crypto from 'node:crypto'
-import type { ErrorCode, KeyRecord, PlanConfig, PlanId, Result, SessionInfo } from '../../shared/types'
+import type { ErrorCode, KeyRecord, PlanConfig, PlanId, Result, SessionInfo, TotpSetup, TotpStatus } from '../../shared/types'
 import { PLAN_ORDER } from '../../shared/types'
-import { db, hashPassword, verifyPassword } from '../database/db'
+import { db, hashPassword, verifyPassword, type AdminAccount } from '../database/db'
 import { normalizeHwid } from './hwid.service'
+import {
+  consumeRecoveryCode,
+  generateRecoveryCodes,
+  generateTotpSecret,
+  isTotpLike,
+  otpauthUrl,
+  verifyTotp,
+} from './totp.service'
 
 const DAY = 24 * 60 * 60 * 1000
 // Bí mật ký mã. Đổi chuỗi này trước khi phát hành (mã cũ sẽ hết hiệu lực).
@@ -118,7 +126,11 @@ function decodeKey(input: string): DecodedKey | null {
 export interface LicenseProvider {
   getSession(): SessionInfo
   activateKey(key: string): Result<SessionInfo>
-  adminLogin(username: string, password: string): Result<SessionInfo>
+  adminLogin(username: string, password: string, code?: string): Result<SessionInfo>
+  totpStatus(): Result<TotpStatus>
+  totpSetup(): Result<TotpSetup>
+  totpEnable(code: string): Result<string[]>
+  totpDisable(code: string): Result<true>
   logout(): SessionInfo
   ensureActive(): Result<SessionInfo>
   consumeUse(reason: string): Result<SessionInfo>
@@ -126,6 +138,8 @@ export interface LicenseProvider {
 
 class LocalLicenseService implements LicenseProvider {
   private hwid = ''
+  private totpFails = 0
+  private totpLockUntil = 0
 
   setHwid(hwid: string): void {
     this.hwid = hwid
@@ -235,15 +249,131 @@ class LocalLicenseService implements LicenseProvider {
     return this.emptySession(clockWarning)
   }
 
-  adminLogin(username: string, password: string): Result<SessionInfo> {
+  adminLogin(username: string, password: string, code?: string): Result<SessionInfo> {
     const acc = db.get().admin
     if (username.trim().toLowerCase() !== acc.username.toLowerCase() || !verifyPassword(password, acc)) {
       db.log('auth', `Đăng nhập Admin thất bại (${username})`)
       return fail('FORBIDDEN', 'Sai tài khoản hoặc mật khẩu Admin.')
     }
+    if (acc.totpEnabled) {
+      if (Date.now() < this.totpLockUntil) {
+        return fail('FORBIDDEN', 'Sai mã xác thực quá nhiều lần. Vui lòng thử lại sau ít phút.')
+      }
+      if (!code || !code.trim()) {
+        return fail('TWO_FACTOR_REQUIRED', 'Tài khoản Admin đang bật xác thực 2 lớp (2FA). Vui lòng nhập mã xác thực.')
+      }
+      const check = this.verifySecondFactor(acc, code)
+      if (!check.ok) {
+        this.totpFails += 1
+        if (this.totpFails >= 10) {
+          this.totpFails = 0
+          this.totpLockUntil = Date.now() + 15 * 60 * 1000
+        }
+        db.log('auth', `Đăng nhập Admin thất bại: sai mã xác thực 2FA (${acc.username})`)
+        return fail('FORBIDDEN', check.error)
+      }
+      this.totpFails = 0
+      db.update((d) => (d.session = { mode: 'admin', username: acc.username }))
+      db.log('auth', `Admin "${acc.username}" đăng nhập (2FA)`)
+      return ok(this.getSession())
+    }
     db.update((d) => (d.session = { mode: 'admin', username: acc.username }))
     db.log('auth', `Admin "${acc.username}" đăng nhập`)
     return ok(this.getSession())
+  }
+
+  /** Kiểm tra mã TOTP 6 số hoặc mã khôi phục; cập nhật trạng thái chống dùng lại */
+  private verifySecondFactor(acc: AdminAccount, input: string): { ok: true } | { ok: false; error: string } {
+    const raw = input.trim()
+    if (isTotpLike(raw)) {
+      if (!acc.totpSecret) return { ok: false, error: 'Chưa thiết lập khóa xác thực 2FA.' }
+      const r = verifyTotp(acc.totpSecret, raw, { lastStep: acc.totpLastStep })
+      if (!r.ok) return { ok: false, error: 'Mã xác thực 2FA không đúng hoặc đã hết hạn.' }
+      db.update((d) => (d.admin.totpLastStep = r.step))
+      return { ok: true }
+    }
+    const rc = consumeRecoveryCode(acc.totpRecovery, raw)
+    if (!rc.ok) return { ok: false, error: 'Mã xác thực 2FA hoặc mã khôi phục không đúng.' }
+    db.update((d) => (d.admin.totpRecovery = rc.remaining))
+    db.log('admin', 'Dùng mã khôi phục 2FA')
+    return { ok: true }
+  }
+
+  totpStatus(): Result<TotpStatus> {
+    const admin = this.requireAdmin()
+    if (!admin.ok) return admin
+    const acc = db.get().admin
+    return ok({ enabled: acc.totpEnabled, recoveryLeft: acc.totpEnabled ? acc.totpRecovery.length : 0 })
+  }
+
+  /** Tạo khóa bí mật TOTP mới (chưa bật) để quét mã QR */
+  totpSetup(): Result<TotpSetup> {
+    const admin = this.requireAdmin()
+    if (!admin.ok) return admin
+    const acc = db.get().admin
+    if (acc.totpEnabled) return fail('BAD_INPUT', '2FA đang bật. Hãy tắt 2FA trước khi tạo khóa mới.')
+    const secret = generateTotpSecret()
+    db.update((d) => {
+      d.admin.totpSecret = secret
+      d.admin.totpEnabled = false
+      d.admin.totpRecovery = []
+      d.admin.totpLastStep = null
+    })
+    db.log('admin', 'Tạo khóa thiết lập xác thực 2 lớp (2FA)')
+    return ok({ secret, otpauthUrl: otpauthUrl(secret, acc.username || 'Admin') })
+  }
+
+  /** Xác nhận mã 6 số, bật 2FA và trả về 8 mã khôi phục (chỉ hiện 1 lần) */
+  totpEnable(code: string): Result<string[]> {
+    const admin = this.requireAdmin()
+    if (!admin.ok) return admin
+    const acc = db.get().admin
+    if (acc.totpEnabled) return fail('BAD_INPUT', '2FA đang bật.')
+    if (!acc.totpSecret) return fail('BAD_INPUT', 'Chưa tạo khóa 2FA. Hãy bấm Bật 2FA trước.')
+    const digits = String(code ?? '').replace(/[^0-9]/g, '')
+    if (digits.length !== 6) return fail('BAD_INPUT', 'Mã xác thực phải gồm 6 chữ số.')
+    const r = verifyTotp(acc.totpSecret, digits)
+    if (!r.ok) {
+      return fail('BAD_INPUT', 'Mã xác thực không đúng. Kiểm tra lại đồng hồ máy và mã trên ứng dụng Authenticator.')
+    }
+    const { plain, hashes } = generateRecoveryCodes()
+    db.update((d) => {
+      d.admin.totpEnabled = true
+      d.admin.totpRecovery = hashes
+      d.admin.totpLastStep = null
+    })
+    db.log('admin', 'Bật xác thực 2 lớp (2FA)')
+    return ok(plain)
+  }
+
+  /** Tắt 2FA: luôn yêu cầu mã 2FA hoặc mã khôi phục còn hiệu lực */
+  totpDisable(code: string): Result<true> {
+    const admin = this.requireAdmin()
+    if (!admin.ok) return admin
+    const acc = db.get().admin
+    if (!acc.totpEnabled) return fail('BAD_INPUT', '2FA chưa được bật.')
+    if (!code || !String(code).trim()) return fail('BAD_INPUT', 'Nhập mã xác thực 2FA để tắt.')
+    if (Date.now() < this.totpLockUntil) {
+      return fail('FORBIDDEN', 'Sai mã xác thực quá nhiều lần. Vui lòng thử lại sau ít phút.')
+    }
+    const check = this.verifySecondFactor(acc, String(code))
+    if (!check.ok) {
+      this.totpFails += 1
+      if (this.totpFails >= 10) {
+        this.totpFails = 0
+        this.totpLockUntil = Date.now() + 15 * 60 * 1000
+      }
+      return fail('FORBIDDEN', check.error)
+    }
+    this.totpFails = 0
+    db.update((d) => {
+      d.admin.totpEnabled = false
+      d.admin.totpSecret = null
+      d.admin.totpRecovery = []
+      d.admin.totpLastStep = null
+    })
+    db.log('admin', 'Tắt xác thực 2 lớp (2FA)')
+    return ok(true)
   }
 
   logout(): SessionInfo {
@@ -508,7 +638,8 @@ class LocalLicenseService implements LicenseProvider {
     if (newPass.length < 6) return fail('BAD_INPUT', 'Mật khẩu mới tối thiểu 6 ký tự.')
     const { salt, hash } = hashPassword(newPass)
     db.update((d) => {
-      d.admin = { username: username.trim() || acc.username, salt, passwordHash: hash }
+      // Giữ nguyên cấu hình 2FA khi đổi mật khẩu
+      d.admin = { ...d.admin, username: username.trim() || acc.username, salt, passwordHash: hash }
       if (d.session.mode === 'admin') d.session.username = d.admin.username
     })
     db.log('admin', 'Đổi thông tin đăng nhập Admin')
