@@ -21,8 +21,8 @@ import {
   Users,
   XCircle,
 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
-import type { ChromeProfile, FlowViewState } from '../../shared/types'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { ChromeProfile, FlowLoginState, FlowViewState } from '../../shared/types'
 import FlowWorkspace, { type FlowLayoutMode } from '../components/FlowWorkspace'
 import { useConfirm } from '../components/ConfirmDialog'
 import Modal from '../components/Modal'
@@ -43,6 +43,8 @@ export default function ChromeFlow() {
   const [delaySec, setDelaySec] = useState(3)
   const [tab, setTab] = useState<'workspace' | 'profiles'>('profiles')
   const [flows, setFlows] = useState<Record<string, FlowViewState>>({})
+  const [logins, setLogins] = useState<Record<string, FlowLoginState>>({})
+  const loginTimers = useRef<Record<string, number>>({})
   const [order, setOrder] = useState<string[]>([])
   const [active, setActive] = useState<string | null>(null)
   const [mode, setMode] = useState<FlowLayoutMode>('tabs')
@@ -90,7 +92,21 @@ export default function ChromeFlow() {
       setOrder((o) => (o.includes(st.id) ? o : [...o, st.id]))
       if (st.download) setNotice({ tone: 'ok', text: `Đã tải về thư mục Downloads: ${st.download.split(/[\\/]/).pop()}` })
     })
+    const clearLoginTimer = (id: string) => {
+      const t = loginTimers.current[id]
+      if (t) {
+        window.clearTimeout(t)
+        delete loginTimers.current[id]
+      }
+    }
     const off4 = window.api.flow.onClosed((id) => {
+      clearLoginTimer(id)
+      setLogins((m) => {
+        if (!(id in m)) return m
+        const n = { ...m }
+        delete n[id]
+        return n
+      })
       setFlows((m) => {
         const n = { ...m }
         delete n[id]
@@ -98,11 +114,30 @@ export default function ChromeFlow() {
       })
       setOrder((o) => o.filter((x) => x !== id))
     })
+    const off5 = window.api.flow.onLogin((s) => {
+      clearLoginTimer(s.id)
+      setLogins((m) => ({ ...m, [s.id]: s }))
+      // Thành công: hiện thông báo xanh vài giây rồi tự ẩn
+      if (s.state === 'success') {
+        loginTimers.current[s.id] = window.setTimeout(() => {
+          delete loginTimers.current[s.id]
+          setLogins((m) => {
+            if (m[s.id]?.state !== 'success') return m
+            const n = { ...m }
+            delete n[s.id]
+            return n
+          })
+        }, 5000)
+      }
+    })
+    const timers = loginTimers.current
     return () => {
       off1()
       off2()
       off3()
       off4()
+      off5()
+      for (const t of Object.values(timers)) window.clearTimeout(t)
     }
   }, [load])
 
@@ -129,6 +164,12 @@ export default function ChromeFlow() {
 
   /** Mở Flow ngay trong tool */
   const openEmbedded = async (p: ChromeProfile, focus = true): Promise<boolean> => {
+    setLogins((m) => {
+      if (!(p.id in m)) return m
+      const n = { ...m }
+      delete n[p.id]
+      return n
+    })
     const r = await window.api.flow.open(p.id)
     if (!r.ok) {
       handleErr(r.code, r.error)
@@ -279,6 +320,7 @@ export default function ChromeFlow() {
         <FlowWorkspace
           profiles={profiles}
           flows={flows}
+          logins={logins}
           order={order}
           active={active}
           setActive={setActive}

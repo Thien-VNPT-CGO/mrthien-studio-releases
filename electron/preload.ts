@@ -8,6 +8,8 @@ import type {
   ChromeProfile,
   ChromeProfileInput,
   DialogFilter,
+  FlowLoginState,
+  GoogleAccount,
   InspectKeyResult,
   KeyRecord,
   LogEntry,
@@ -127,6 +129,8 @@ const api = {
     layout: (rects: FlowLayoutRect[]) => ipcRenderer.send('flow:layout', rects),
     onState: (cb: (s: FlowViewState) => void) => on('flow:state', cb),
     onClosed: (cb: (id: string) => void) => on('flow:closed', cb),
+    /** Trạng thái tự động đăng nhập Google của khung Flow */
+    onLogin: (cb: (s: FlowLoginState) => void) => on('flow:login', cb),
   },
   admin: {
     generateKeys: (planId: PlanId, count: number, hwid: string, note: string) =>
@@ -155,6 +159,8 @@ const api = {
     totpEnable: (code: string) => call<string[]>('admin:totpEnable', code),
     totpDisable: (code: string) => call<true>('admin:totpDisable', code),
     resetUsage: (key?: string) => call<true>('admin:resetUsage', key),
+    googleAccounts: () => call<GoogleAccount[]>('admin:googleAccounts'),
+    googleAccountsSave: (accounts: GoogleAccount[]) => call<GoogleAccount[]>('admin:googleAccountsSave', accounts),
     logs: () => call<LogEntry[]>('admin:logs'),
     exportKeys: (keys: string[]) => call<boolean>('admin:exportKeys', keys),
   },

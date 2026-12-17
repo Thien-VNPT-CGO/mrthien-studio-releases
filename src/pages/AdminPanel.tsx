@@ -24,10 +24,12 @@ import {
   Cloud,
   PackageCheck,
   Boxes,
+  Users,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { PLAN_ORDER, type AppSettings, type InspectKeyResult, type KeyRecord, type KeyStatus, type LogEntry, type PlanConfig, type PlanId } from '../../shared/types'
 import CatalogAdmin from '../components/CatalogAdmin'
+import GoogleAccountsAdmin from '../components/GoogleAccountsAdmin'
 import { useConfirm } from '../components/ConfirmDialog'
 import TwoFactorSection from '../components/TwoFactorSection'
 import Modal from '../components/Modal'
@@ -37,7 +39,7 @@ import { useUpdateStatus } from '../components/UpdateNotice'
 import { cx, formatDate, formatDateTime, formatKeyInput, formatVnd } from '../lib/format'
 import { useApp } from '../lib/store'
 
-type Tab = 'generate' | 'keys' | 'catalog' | 'plans' | 'settings' | 'account' | 'logs'
+type Tab = 'generate' | 'keys' | 'catalog' | 'plans' | 'google' | 'settings' | 'account' | 'logs'
 
 const STATUS: Record<KeyStatus, { label: string; cls: string }> = {
   unused: { label: 'Chưa kích hoạt', cls: 'bg-zinc-500/20 text-zinc-300' },
@@ -833,6 +835,7 @@ export default function AdminPanel() {
     { id: 'keys', label: 'Quản lý Key', icon: KeyRound },
     { id: 'catalog', label: 'Kho tool', icon: Boxes },
     { id: 'plans', label: 'Gói cước', icon: Tags },
+    { id: 'google', label: 'Tài khoản Google', icon: Users },
     { id: 'settings', label: 'Cài đặt', icon: Settings2 },
     { id: 'account', label: 'Tài khoản', icon: UserCog },
     { id: 'logs', label: 'Nhật ký', icon: FileClock },
@@ -881,6 +884,7 @@ export default function AdminPanel() {
         {tab === 'keys' && <KeysTab keys={keys} setKeys={setKeys} plans={settings.plans} />}
         {tab === 'catalog' && <CatalogAdmin plans={settings.plans} />}
         {tab === 'plans' && <PlansTab plans={settings.plans} />}
+        {tab === 'google' && <GoogleAccountsAdmin />}
         {tab === 'settings' && <SettingsTab settings={settings} />}
         {tab === 'account' && <AccountTab />}
         {tab === 'logs' && <LogsTab />}

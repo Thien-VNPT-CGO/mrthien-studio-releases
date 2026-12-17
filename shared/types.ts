@@ -75,6 +75,32 @@ export interface ChromeProfile {
 
 export type ChromeProfileInput = Pick<ChromeProfile, 'name' | 'email' | 'url' | 'note'>
 
+/** Tài khoản Google lưu để tự động đăng nhập Google Flow */
+export interface GoogleAccount {
+  id: string
+  email: string
+  password: string
+  /** Khóa bí mật TOTP (Base32) — điền nếu tài khoản Google có bật xác thực 2 lớp */
+  totpSecret: string
+  note: string
+  enabled: boolean
+  createdAt: number
+  /** Thống kê sử dụng trên máy này (main process điền khi tự động đăng nhập) */
+  lastUsedAt?: number | null
+  useCount?: number
+  lastStatus?: string | null
+}
+
+export type GoogleAccountInput = Pick<GoogleAccount, 'email' | 'password' | 'totpSecret' | 'note' | 'enabled'>
+
+/** Trạng thái tự động đăng nhập Google của một khung Flow */
+export interface FlowLoginState {
+  id: string
+  state: 'running' | 'success' | 'error' | 'skipped'
+  email?: string
+  message?: string
+}
+
 export type KeyStatus = 'unused' | 'active' | 'expired' | 'banned' | 'replaced'
 
 export interface KeyRecord {

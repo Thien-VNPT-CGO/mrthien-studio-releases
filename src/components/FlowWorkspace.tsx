@@ -1,6 +1,8 @@
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  CheckCircle2,
   Columns2,
   Home,
   LayoutGrid,
@@ -15,7 +17,7 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { ChromeProfile, FlowLayoutRect, FlowNavAction, FlowViewState } from '../../shared/types'
+import type { ChromeProfile, FlowLayoutRect, FlowLoginState, FlowNavAction, FlowViewState } from '../../shared/types'
 import { cx } from '../lib/format'
 import { useOverlayCount } from '../lib/overlay'
 
@@ -24,6 +26,8 @@ export type FlowLayoutMode = 'tabs' | 'grid'
 interface Props {
   profiles: ChromeProfile[]
   flows: Record<string, FlowViewState>
+  /** Trạng thái tự động đăng nhập Google theo từng khung Flow */
+  logins: Record<string, FlowLoginState>
   order: string[]
   active: string | null
   setActive: (id: string) => void
@@ -38,7 +42,7 @@ interface Props {
 /** Số cột lưới theo số khung */
 const gridCols = (n: number) => (n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4)
 
-export default function FlowWorkspace({ profiles, flows, order, active, setActive, mode, setMode, onClose, onCloseAll, empty }: Props) {
+export default function FlowWorkspace({ profiles, flows, logins, order, active, setActive, mode, setMode, onClose, onCloseAll, empty }: Props) {
   const overlays = useOverlayCount()
   const [maxId, setMaxId] = useState<string | null>(null)
   const areaRef = useRef<HTMLDivElement>(null)
@@ -166,6 +170,7 @@ export default function FlowWorkspace({ profiles, flows, order, active, setActiv
             id={id}
             name={name(id)}
             st={flows[id]}
+            login={logins[id]}
             maximized={maxId === id}
             canMaximize={mode === 'grid' && visible.length > 1}
             onMaximize={() => setMaxId(maxId === id ? null : id)}
@@ -181,6 +186,7 @@ function FlowPane({
   id,
   name,
   st,
+  login,
   maximized,
   canMaximize,
   onMaximize,
@@ -189,6 +195,7 @@ function FlowPane({
   id: string
   name: string
   st: FlowViewState
+  login?: FlowLoginState
   maximized: boolean
   canMaximize: boolean
   onMaximize: () => void
@@ -251,6 +258,28 @@ function FlowPane({
           <X size={14} />
         </Btn>
       </div>
+      {/* Trạng thái tự động đăng nhập Google (nằm trên WebContentsView nên luôn nhìn thấy) */}
+      {login && login.state !== 'skipped' && (
+        <div
+          className={cx(
+            'flex items-center gap-2 px-3 py-1.5 text-[11px] border-b shrink-0',
+            login.state === 'running' && 'border-brand/30 bg-brand/10 text-brand',
+            login.state === 'success' && 'border-ok/30 bg-ok/10 text-ok',
+            login.state === 'error' && 'border-danger/30 bg-danger/10 text-danger',
+          )}
+        >
+          {login.state === 'running' && <Loader2 size={12} className="animate-spin shrink-0" />}
+          {login.state === 'success' && <CheckCircle2 size={12} className="shrink-0" />}
+          {login.state === 'error' && <AlertTriangle size={12} className="shrink-0" />}
+          <span className="truncate">
+            {login.state === 'running' && 'Tự động đăng nhập Google'}
+            {login.state === 'success' && 'Đã tự động đăng nhập Google'}
+            {login.state === 'error' && 'Tự động đăng nhập Google thất bại'}
+            {login.email ? ` (${login.email})` : ''}
+            {login.message && login.state !== 'running' ? ` — ${login.message}` : '…'}
+          </span>
+        </div>
+      )}
       {/* WebContentsView của main process được đặt đè đúng lên vùng này */}
       <div data-flow-body={id} className="flex-1 min-h-0 grid place-items-center text-xs text-ink-muted">
         {st.crashed ? (

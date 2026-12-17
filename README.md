@@ -4,6 +4,7 @@
 
 - **Kho Tool AI**: tích hợp & khởi chạy file `.exe/.bat/.cmd`, tự trích icon, trạng thái Đang chạy / Sẵn sàng, tắt tiến trình.
 - **Multi-Chrome Google Flow**: mỗi profile là một thư mục `--user-data-dir` riêng (cookie/session độc lập), mở từng profile hoặc hàng loạt có delay, xếp cửa sổ dạng lưới, mở tab mới, đổi tên, xóa. Khung Flow nhúng **ẩn thanh địa chỉ/link với tài khoản khách** (chỉ Admin thấy URL) để tránh lộ link công cụ.
+- **Tài khoản Google tự động đăng nhập Flow** (Admin → *Tài khoản Google*): lưu danh sách tài khoản Google (kèm khóa TOTP nếu bật 2FA), bật/tắt từng tài khoản. Khi khách mở một profile Flow **chưa đăng nhập Google**, app chọn **ngẫu nhiên** một tài khoản đang bật rồi tự điền email → mật khẩu → mã 2FA trên trang đăng nhập Google, có thanh trạng thái ngay trên khung Flow. Chế độ online đồng bộ danh sách từ server (`adm_google_accounts_*` / `lic_google_accounts`).
 - **Gói cước & lượt dùng**: 6 gói (Trải nghiệm → Vĩnh viễn), lượt dùng tự reset lúc 00:00, tự khóa khi hết hạn và hiện bảng giá, nhập mã mới thì **cộng dồn** hạn dùng.
 - **Admin Dashboard**: tạo mã `MRTHIEN-XXXX-XXXX-XXXX`, quản lý key (gia hạn, khóa, reset HWID, xuất CSV), sửa giá / lượt dùng, cài đặt thanh toán, đổi mật khẩu, **xác thực 2 lớp (2FA/TOTP)**, nhật ký.
 - **Khóa máy HWID**: UUID Mainboard + CPU ProcessorId + Serial ổ cứng + Serial Mainboard → SHA-256. Sai máy → popup cảnh báo + nút mở Zalo Admin `0941615312` + copy HWID.
@@ -90,7 +91,7 @@ Khi app có file `license-server.json` lúc build, mọi kiểm tra bản quyề
 ### Triển khai (khoảng 10 phút, gói Supabase miễn phí là đủ)
 
 1. Tạo project tại https://supabase.com (chọn region Singapore cho nhanh).
-2. Vào **SQL Editor → New query**, dán toàn bộ `server/supabase/schema.sql` rồi bấm **Run**. Project đã chạy `schema.sql` từ trước: chỉ cần dán thêm [server/supabase/004_admin_2fa.sql](server/supabase/004_admin_2fa.sql) (và `002`, `003` nếu chưa chạy) rồi Run.
+2. Vào **SQL Editor → New query**, dán toàn bộ `server/supabase/schema.sql` rồi bấm **Run**. Project đã chạy `schema.sql` từ trước: chỉ cần dán các file bổ sung còn thiếu trong `server/supabase/` rồi Run — `002_tools.sql`, `003_tool_keys.sql`, `004_admin_2fa.sql`, và **`005_google_accounts.sql`** (tài khoản Google tự động đăng nhập Flow, xem mục 6f).
 3. Đặt mật khẩu Admin server, chạy riêng trong SQL Editor:
    ```sql
    select public.lic_setup_admin('MatKhauAdminCuaBan@2026');
@@ -118,7 +119,7 @@ npm run server:test
 npm run server:dev -- --admin=MatKhauAdmin@2026 --data=memory
 ```
 
-Lệnh đầu chạy 97 bài kiểm tra SQL. Lệnh sau mở server giả lập Supabase (PGlite) tại `http://127.0.0.1:54321`, apikey `dev-anon-key`. Bỏ `--data=memory` nếu muốn giữ dữ liệu trong `server/.pgdata`. Rồi chạy app ở chế độ dev trỏ vào server đó:
+Lệnh đầu chạy 111 bài kiểm tra SQL. Lệnh sau mở server giả lập Supabase (PGlite) tại `http://127.0.0.1:54321`, apikey `dev-anon-key`. Bỏ `--data=memory` nếu muốn giữ dữ liệu trong `server/.pgdata`. Rồi chạy app ở chế độ dev trỏ vào server đó:
 
 ```powershell
 $env:MRTHIEN_LICENSE_URL='http://127.0.0.1:54321'; $env:MRTHIEN_LICENSE_KEY='dev-anon-key'; npm run dev
@@ -216,6 +217,18 @@ Dùng cho tool của bên thứ ba mà mỗi máy cần một key. Bạn mua đ�
 - Quên/khôi phục online khi mất hết: chạy lại `select public.lic_setup_admin('MatKhauMoi@2026');` trong SQL Editor (đặt lại mật khẩu, **không** tự tắt 2FA — nếu vẫn còn mã khôi phục hoặc Master Key thì dùng để đăng nhập rồi tắt 2FA trong Admin; nếu mất hết, chạy thêm `update public.lic_config set totp_enabled = false, totp_secret = null, totp_recovery = '[]'::jsonb, totp_last_step = null where id = 1;`).
 - **Offline:** nếu mất cả thiết bị Authenticator lẫn 8 mã khôi phục thì không có cách khôi phục từ xa (dữ liệu nằm trên máy và đã mã hóa) — vì vậy hãy lưu mã khôi phục cẩn thận. Có thể tạo bộ mã khôi phục mới bằng cách tắt rồi bật lại 2FA khi vẫn còn mã cũ.
 
+## 6f. Tài khoản Google tự động đăng nhập Google Flow
+
+Áp dụng cho **cả offline và online** (Admin Dashboard → tab **Tài khoản Google**):
+
+- Admin lưu danh sách tài khoản Google: email, mật khẩu, **khóa bí mật TOTP** (Base32, 16–64 ký tự — điền nếu tài khoản Google có bật 2FA), ghi chú, bật/tắt. Xem thống kê số lần dùng tự động / lần dùng gần nhất / lỗi gần nhất trên máy đang mở Admin.
+- Khi khách mở một profile **Google Flow** (khung nhúng `WebContentsView`) mà profile đó **chưa có phiên đăng nhập Google**: app chọn **ngẫu nhiên** một tài khoản đang bật (có mật khẩu) rồi tự điền email → mật khẩu → mã 2FA (nếu có khóa TOTP) trên trang `accounts.google.com`, bấm Tiếp theo / xác nhận đồng ý, xong quay về Flow. Thanh trạng thái ngay trên khung Flow hiển thị tiến trình / thành công / lỗi.
+- Profile đã có phiên Google thì **giữ nguyên**, không đăng nhập lại (mỗi profile là một phiên cookie riêng). Muốn đổi tài khoản cho profile: đăng xuất Google ngay trong khung Flow rồi mở lại profile (app sẽ chọn ngẫu nhiên tài khoản khác), hoặc xóa profile đó và tạo profile mới (xóa profile sẽ xóa toàn bộ dữ liệu phiên Chrome của profile).
+- Đây là cơ chế **best-effort**: Google thay đổi giao diện đăng nhập, captcha, xác minh thiết bị hoặc chặn "trình duyệt không an toàn" bất kỳ lúc nào — khi đó khung Flow báo lỗi màu đỏ để người dùng **đăng nhập thủ công** trong khung. Tự động điền mật khẩu có thể **không đúng Điều khoản sử dụng của Google** — hãy dùng tài khoản chuyên dụng, bật 2FA và chấp nhận rủi ro tài khoản bị Google khóa.
+- **Lưu ý bảo mật:** mật khẩu Google là dữ liệu nhạy cảm. Offline: lưu trong `studio.db` (mã hóa AES-256-GCM, khóa `STORE_SECRET`). Online: lưu trong `lic_config.google_accounts` trên Supabase; khi khách kích hoạt hợp lệ (đúng mã + HWID + token phiên, chưa hết hạn), app khách được gọi `lic_google_accounts` để nhận **các tài khoản đang bật** nhằm tự điền. Vì vậy chỉ nên dùng tài khoản Google phụ/chuyên dụng, không dùng tài khoản chính của bạn.
+- **Online:** đồng bộ danh sách tự động khi mở Flow (tối đa 1 phút gọi lại 1 lần) và sau khi đăng nhập/kích hoạt; Admin sửa danh sách → lưu ngay trên server qua `adm_google_accounts_set` (`adm_google_accounts_list` để xem). Project Supabase cũ: chạy [server/supabase/005_google_accounts.sql](server/supabase/005_google_accounts.sql).
+- **Offline:** lưu cục bộ trong `studio.db` trên máy Admin; máy khách cài riêng sẽ không có danh sách này.
+
 ## 7. Dữ liệu được lưu ở đâu
 
 `%APPDATA%\mr-thien-studio-ai\data\`
@@ -236,6 +249,8 @@ electron/
     license.remote.ts      # ONLINE: gọi RPC Supabase, đồng bộ, ân hạn mất mạng
     license.provider.ts    # Chọn chế độ offline/online theo license-server.json
     totp.service.ts        # Sinh/kiểm tra mã 2FA (TOTP RFC 6238) + mã khôi phục (offline)
+    google-accounts.service.ts # Làm sạch/kiểm tra/chọn ngẫu nhiên tài khoản Google
+    google-login.service.ts    # Tự động điền đăng nhập Google cho khung Flow nhúng
     server-config.ts       # Đọc cấu hình server + nguồn cập nhật
     updater.service.ts     # Tự cập nhật (electron-updater), bắt buộc cập nhật
     launcher.service.ts    # Chạy / dừng tool .exe (taskkill /T)
@@ -254,7 +269,8 @@ server/
   supabase/002_tools.sql   # Bổ sung kho tool cho project đã chạy schema.sql
   supabase/003_tool_keys.sql # Bổ sung kho key tool
   supabase/004_admin_2fa.sql # Bổ sung 2FA (TOTP) + phiên Admin cho project đã chạy schema.sql
-  test-server.mjs          # 97 bài kiểm tra SQL (gồm 2FA)
+  supabase/005_google_accounts.sql # Bổ sung tài khoản Google tự động đăng nhập Flow
+  test-server.mjs          # 111 bài kiểm tra SQL (gồm 2FA và tài khoản Google)
 license-server.example.json # Mẫu cấu hình bật chế độ online + tự cập nhật
 scripts/publish-update.mjs # Phát hành bản cập nhật lên GitHub Releases
 ```

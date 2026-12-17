@@ -6,6 +6,7 @@
 import type {
   AppSettings,
   CatalogTool,
+  GoogleAccount,
   ToolKeyGrant,
   ToolKeyRecord,
   ErrorCode,
@@ -101,11 +102,13 @@ const ACTION_LABEL: Record<string, [LogEntry['type'], string]> = {
   tool_key_assign: ['tool', 'Được cấp key tool'],
   tool_key_empty: ['tool', 'Tool hết key để cấp'],
   admin_change_secret: ['admin', 'Đổi mật khẩu Admin server'],
+  admin_google_accounts: ['admin', 'Cập nhật tài khoản Google tự động đăng nhập'],
 }
 
 export class RemoteLicenseService {
   private hwid = ''
   private syncing: Promise<void> | null = null
+  private accountsSyncedAt = 0
 
   constructor(private cfg: ServerConfig) {}
 
@@ -183,7 +186,7 @@ export class RemoteLicenseService {
   private endSession(warning: string | null): void {
     db.update((d) => {
       d.session = { mode: null, username: null }
-      d.remote = { ...d.remote, key: null, token: null, info: null, pending: 0, adminSecret: null, warning }
+      d.remote = { ...d.remote, key: null, token: null, info: null, pending: 0, adminSecret: null, warning, googleAccounts: null }
     })
     db.log('auth', `Phiên online kết thúc${warning ? `: ${warning}` : ''}`)
   }
@@ -271,6 +274,34 @@ export class RemoteLicenseService {
     if (r.ok) db.update((d) => (d.remote.config = r.data))
   }
 
+  /** Lấy danh sách tài khoản Google tự động đăng nhập từ server (admin: đầy đủ, khách: tài khoản đang bật) */
+  private async refreshGoogleAccountsCache(): Promise<void> {
+    this.accountsSyncedAt = Date.now()
+    const d = db.get()
+    if (!d.session.mode) return
+    if (this.adminSecret() && (d.session.mode === 'admin' || d.remote.info?.role === 'admin')) {
+      const r = await this.rpc<GoogleAccount[]>('adm_google_accounts_list', this.adminArgs())
+      if (r.ok) db.update((x) => (x.remote.googleAccounts = r.data))
+      return
+    }
+    if (d.session.mode === 'license' && d.remote.key && d.remote.token) {
+      const r = await this.rpc<GoogleAccount[]>('lic_google_accounts', {
+        p_key: d.remote.key,
+        p_hwid: this.hwid,
+        p_token: d.remote.token,
+      })
+      if (r.ok) db.update((x) => (x.remote.googleAccounts = r.data))
+    }
+  }
+
+  /** Bảo đảm danh sách tài khoản Google tự động đăng nhập đã đồng bộ (tối đa 1 phút gọi lại 1 lần) */
+  async syncGoogleAccounts(): Promise<void> {
+    const d = db.get()
+    if (!d.session.mode) return
+    if (Date.now() - this.accountsSyncedAt < 60_000) return
+    await this.refreshGoogleAccountsCache()
+  }
+
   /** Đồng bộ với server (gộp các lần gọi đồng thời) */
   refresh(): Promise<void> {
     if (!this.syncing) {
@@ -286,6 +317,7 @@ export class RemoteLicenseService {
     if (d.session.mode === 'admin') {
       // Admin: chỉ làm mới cấu hình; mật khẩu sai sẽ bị server từ chối ở từng thao tác
       await this.refreshConfig()
+      await this.refreshGoogleAccountsCache()
       return
     }
     void this.refreshConfig()
@@ -300,6 +332,7 @@ export class RemoteLicenseService {
     if (r.ok) {
       this.storeInfo(r.data)
       db.update((x) => (x.remote.pending = Math.max(0, x.remote.pending - pending)))
+      void this.refreshGoogleAccountsCache()
     } else if (SESSION_ENDING.includes(r.code)) {
       this.endSession(r.error)
     } else if (r.code === 'NETWORK') {
@@ -342,6 +375,7 @@ export class RemoteLicenseService {
     })
     db.log('auth', `Kích hoạt online ${r.data.planName} bằng mã ${key}`)
     void this.refreshConfig()
+    void this.refreshGoogleAccountsCache()
     return ok(this.getSession())
   }
 
@@ -359,6 +393,7 @@ export class RemoteLicenseService {
     })
     db.log('auth', 'Admin server đăng nhập')
     void this.refreshConfig()
+    void this.refreshGoogleAccountsCache()
     return ok(this.getSession())
   }
 
@@ -550,6 +585,35 @@ export class RemoteLicenseService {
     if (!r.ok) return r
     db.update((d) => (d.remote.config = r.data))
     return ok(this.getSettings())
+  }
+
+  // ---------------- Tài khoản Google tự động đăng nhập ----------------
+
+  async listGoogleAccounts(): Promise<Result<GoogleAccount[]>> {
+    const r = await this.rpc<GoogleAccount[]>('adm_google_accounts_list', this.adminArgs())
+    if (!r.ok) return r
+    db.update((d) => (d.remote.googleAccounts = r.data))
+    return ok(r.data)
+  }
+
+  async saveGoogleAccounts(accounts: GoogleAccount[]): Promise<Result<GoogleAccount[]>> {
+    const r = await this.rpc<GoogleAccount[]>(
+      'adm_google_accounts_set',
+      this.adminArgs({
+        p_accounts: accounts.map((a) => ({
+          id: a.id,
+          email: a.email,
+          password: a.password,
+          totpSecret: a.totpSecret,
+          note: a.note,
+          enabled: a.enabled,
+          createdAt: a.createdAt,
+        })),
+      }),
+    )
+    if (!r.ok) return r
+    db.update((d) => (d.remote.googleAccounts = r.data))
+    return ok(r.data)
   }
 
   async changeAdminPassword(_username: string, oldPass: string, newPass: string): Promise<Result<true>> {

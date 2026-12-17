@@ -18,6 +18,7 @@ import type {
   FlowLayoutRect,
   FlowNavAction,
   FlowViewState,
+  GoogleAccount,
   PlanConfig,
   PlanId,
   Result,
@@ -30,6 +31,7 @@ import { getHwid } from './services/hwid.service'
 import { launcher } from './services/launcher.service'
 import { updater } from './services/updater.service'
 import { flowViews } from './services/flow-view.service'
+import { googleLogin } from './services/google-login.service'
 import { catalog, catalogRunId, listZipEntries } from './services/catalog.service'
 import { embedTools } from './services/embed.service'
 import { initLicense, lic } from './services/license.provider'
@@ -335,6 +337,8 @@ function registerIpc(): void {
       const c = await chromeCheck()
       broadcastSession()
       if (!c.ok) return c
+      // Online: đồng bộ danh sách tài khoản Google tự động đăng nhập từ server (không chặn việc mở khung)
+      void lic().syncGoogleAccounts()
     }
     const r = flowViews.open(String(id))
     return r.ok ? ok(redactFlow(r.data)) : r
@@ -405,6 +409,10 @@ function registerIpc(): void {
     return r
   })
   admin('admin:logs', () => lic().logs())
+  admin('admin:googleAccounts', () => lic().listGoogleAccounts())
+  admin('admin:googleAccountsSave', (accounts: GoogleAccount[]) =>
+    lic().saveGoogleAccounts(Array.isArray(accounts) ? accounts : []),
+  )
   admin('admin:catalogList', async () => {
     const r = await lic().catalog()
     return r.ok ? ok(catalog.states(r.data)) : r
@@ -590,6 +598,7 @@ if (!app.requestSingleInstanceLock()) {
       (st) => send('flow:state', redactFlow(st)),
       (id) => send('flow:closed', id),
     )
+    googleLogin.onStatus((st) => send('flow:login', st))
     embedTools.attach(
       win!,
       (st) => send('embed:state', st),

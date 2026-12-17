@@ -9,6 +9,7 @@ import path from 'node:path'
 import type {
   AppSettings,
   ChromeProfile,
+  GoogleAccount,
   KeyRecord,
   LogEntry,
   PlanConfig,
@@ -87,6 +88,15 @@ export interface RemoteState {
   config: RemoteConfig | null
   adminSecret: string | null
   warning: string | null
+  /** Danh sách tài khoản Google đồng bộ từ server (online) */
+  googleAccounts?: GoogleAccount[] | null
+}
+
+/** Thống kê sử dụng tài khoản Google trên máy này (khóa theo id tài khoản) */
+export interface GoogleAccountUsage {
+  lastUsedAt: number | null
+  useCount: number
+  lastStatus: string | null
 }
 
 export interface SessionState {
@@ -124,6 +134,10 @@ export interface DbSchema {
   /** Token GitHub của Admin để đẩy file tool (chỉ lưu trên máy Admin, file đã mã hóa) */
   githubToken: string | null
   chromeProfiles: ChromeProfile[]
+  /** Tài khoản Google Admin khai báo để tự động đăng nhập Flow (chế độ offline; online lấy từ server) */
+  googleAccounts: GoogleAccount[]
+  /** Thống kê sử dụng tài khoản Google trên máy này */
+  googleAccountUsage: Record<string, GoogleAccountUsage>
   logs: LogEntry[]
 }
 
@@ -193,6 +207,7 @@ function defaultData(): DbSchema {
       config: null,
       adminSecret: null,
       warning: null,
+      googleAccounts: null,
     },
     updateMinVersion: null,
     usage: { date: '', count: 0 },
@@ -204,6 +219,8 @@ function defaultData(): DbSchema {
     managedTools: {},
     githubToken: null,
     chromeProfiles: [],
+    googleAccounts: [],
+    googleAccountUsage: {},
     logs: [],
   }
 }
@@ -268,6 +285,12 @@ class Database {
     merged.admin.totpRecovery = Array.isArray(merged.admin.totpRecovery) ? merged.admin.totpRecovery : []
     merged.admin.totpLastStep = typeof merged.admin.totpLastStep === 'number' ? merged.admin.totpLastStep : null
     merged.remote = { ...base.remote, ...(parsed.remote ?? {}) }
+    merged.googleAccounts = Array.isArray(merged.googleAccounts) ? merged.googleAccounts : []
+    merged.googleAccountUsage =
+      merged.googleAccountUsage && typeof merged.googleAccountUsage === 'object' ? merged.googleAccountUsage : {}
+    if (merged.remote.googleAccounts !== null && !Array.isArray(merged.remote.googleAccounts)) {
+      merged.remote.googleAccounts = null
+    }
     merged.settings = { ...base.settings, ...(parsed.settings ?? {}) }
     merged.settings.payment = { ...base.settings.payment, ...(parsed.settings?.payment ?? {}) }
     // đảm bảo đủ 6 gói

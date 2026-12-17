@@ -7,6 +7,7 @@
 import type {
   AppSettings,
   CatalogTool,
+  GoogleAccount,
   ToolKeyGrant,
   ToolKeyRecord,
   InspectKeyResult,
@@ -20,6 +21,7 @@ import type {
   TotpStatus,
 } from '../../shared/types'
 import { db } from '../database/db'
+import { decorateGoogleAccounts, sanitizeGoogleAccounts, validateGoogleAccounts } from './google-accounts.service'
 import { license as local } from './license.service'
 import { RemoteLicenseService } from './license.remote'
 import { getServerConfig } from './server-config'
@@ -63,7 +65,16 @@ export interface LicenseBackend {
   toolKeysAdd(toolId: string, values: string, note: string): Promise<Result<ToolKeyRecord[]>>
   toolKeyAction(id: string, action: 'release' | 'delete'): Promise<Result<ToolKeyRecord[]>>
   toolKeysReclaim(toolId: string): Promise<Result<ToolKeyRecord[]>>
+  /** Tài khoản Google dùng để tự động đăng nhập Google Flow (Admin quản lý) */
+  listGoogleAccounts(): Promise<Result<GoogleAccount[]>>
+  saveGoogleAccounts(accounts: GoogleAccount[]): Promise<Result<GoogleAccount[]>>
+  /** Đồng bộ danh sách tài khoản Google (online); offline không làm gì */
+  syncGoogleAccounts(): Promise<void>
+  googleAccountsForLogin(): GoogleAccount[]
 }
+
+const fail = <T>(code: 'BAD_INPUT', error: string): Result<T> => ({ ok: false, code, error })
+const ok = <T>(data: T): Result<T> => ({ ok: true, data })
 
 const NEED_ONLINE = 'Kho tool tập trung cần bật server bản quyền online (license-server.json).'
 
@@ -102,6 +113,18 @@ class OfflineBackend implements LicenseBackend {
   toolKeysAdd = async (): Promise<Result<ToolKeyRecord[]>> => ({ ok: false, code: 'BAD_INPUT', error: NEED_ONLINE })
   toolKeyAction = async (): Promise<Result<ToolKeyRecord[]>> => ({ ok: false, code: 'BAD_INPUT', error: NEED_ONLINE })
   toolKeysReclaim = async (): Promise<Result<ToolKeyRecord[]>> => ({ ok: false, code: 'BAD_INPUT', error: NEED_ONLINE })
+  syncGoogleAccounts = async () => undefined
+  listGoogleAccounts = async (): Promise<Result<GoogleAccount[]>> => ok(decorateGoogleAccounts(db.get().googleAccounts))
+  saveGoogleAccounts = async (accounts: GoogleAccount[]): Promise<Result<GoogleAccount[]>> => {
+    if (!Array.isArray(accounts)) return fail('BAD_INPUT', 'Danh sách tài khoản Google không hợp lệ.')
+    const clean = sanitizeGoogleAccounts(accounts)
+    const err = validateGoogleAccounts(clean)
+    if (err) return fail('BAD_INPUT', err)
+    db.update((d) => (d.googleAccounts = clean))
+    db.log('admin', `Cập nhật tài khoản Google tự động đăng nhập (${clean.length})`)
+    return ok(decorateGoogleAccounts(clean))
+  }
+  googleAccountsForLogin = () => db.get().googleAccounts.filter((a) => a.enabled && a.email && a.password)
 
   resetUsage = async (): Promise<Result<true>> => {
     local.resetUsageToday()
@@ -164,6 +187,21 @@ class OnlineBackend implements LicenseBackend {
   toolKeysAdd = (toolId: string, values: string, note: string) => this.r.toolKeysAdd(toolId, values, note)
   toolKeyAction = (id: string, action: 'release' | 'delete') => this.r.toolKeyAction(id, action)
   toolKeysReclaim = (toolId: string) => this.r.toolKeysReclaim(toolId)
+  syncGoogleAccounts = () => this.r.syncGoogleAccounts()
+  listGoogleAccounts = async (): Promise<Result<GoogleAccount[]>> => {
+    const r = await this.r.listGoogleAccounts()
+    return r.ok ? ok(decorateGoogleAccounts(r.data)) : r
+  }
+  saveGoogleAccounts = async (accounts: GoogleAccount[]): Promise<Result<GoogleAccount[]>> => {
+    if (!Array.isArray(accounts)) return fail('BAD_INPUT', 'Danh sách tài khoản Google không hợp lệ.')
+    const clean = sanitizeGoogleAccounts(accounts)
+    const err = validateGoogleAccounts(clean)
+    if (err) return fail('BAD_INPUT', err)
+    const r = await this.r.saveGoogleAccounts(clean)
+    return r.ok ? ok(decorateGoogleAccounts(r.data)) : r
+  }
+  googleAccountsForLogin = () =>
+    (db.get().remote.googleAccounts ?? []).filter((a) => a.enabled && a.email && a.password)
 }
 
 let backend: LicenseBackend | null = null

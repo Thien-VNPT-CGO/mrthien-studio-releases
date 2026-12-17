@@ -316,6 +316,43 @@ check('lockout after 10 wrong attempts', !locked.ok && locked.error.includes('15
   check('toolkey: anon cannot read keys table', /permission denied/.test(direct ?? ''), direct)
 }
 
+// Tài khoản Google tự động đăng nhập
+{
+  const SEC = 'MatKhauMoi@2027'
+  const A2 = (fn, extra = {}) => rpc(db, fn, { p_secret: SEC, p_hwid: HW_ADMIN, ...extra })
+  const gl0 = await A2('adm_google_accounts_list')
+  check('google: initially empty list', gl0.ok && Array.isArray(gl0.data) && gl0.data.length === 0, gl0)
+  check('google: wrong admin secret cannot set', !(await rpc(db, 'adm_google_accounts_set', { p_secret: 'sai', p_hwid: HW_ADMIN, p_accounts: [] })).ok)
+  check('google: non-array rejected', (await A2('adm_google_accounts_set', { p_accounts: { bad: true } })).code === 'BAD_INPUT')
+  const set1 = await A2('adm_google_accounts_set', { p_accounts: [
+    { id: 'a1', email: 'acc1@gmail.com', password: 'pw1', totpSecret: 'jbsw y3dp ehpk 3pxp', note: 'tk 1', enabled: true, createdAt: 1700000000000 },
+    { id: 'a2', email: 'acc2@gmail.com', password: 'pw2', totpSecret: '', note: '', enabled: true, createdAt: 1700000000001 },
+    { id: 'a3', email: 'acc3@gmail.com', password: 'pw3', totpSecret: '', note: 'tắt', enabled: false, createdAt: 1700000000002 },
+  ] })
+  check('google: admin saves accounts, TOTP normalized', set1.ok && set1.data.length === 3 && set1.data[0].totpSecret === 'JBSWY3DPEHPK3PXP' && set1.data[2].enabled === false, set1)
+  check('google: duplicate email rejected', (await A2('adm_google_accounts_set', { p_accounts: [
+    { email: 'dup@gmail.com', password: '1', enabled: true }, { email: 'DUP@gmail.com', password: '2', enabled: true },
+  ] })).code === 'BAD_INPUT')
+  check('google: invalid email rejected', (await A2('adm_google_accounts_set', { p_accounts: [{ email: 'khong-phai-email', password: '1', enabled: true }] })).code === 'BAD_INPUT')
+  check('google: missing password rejected', (await A2('adm_google_accounts_set', { p_accounts: [{ email: 'a@gmail.com', password: '', enabled: true }] })).code === 'BAD_INPUT')
+  check('google: bad TOTP rejected', (await A2('adm_google_accounts_set', { p_accounts: [{ email: 'a@gmail.com', password: '1', totpSecret: '123', enabled: true }] })).code === 'BAD_INPUT')
+  const gl1 = await A2('adm_google_accounts_list')
+  check('google: list returns saved accounts', gl1.ok && gl1.data.length === 3 && gl1.data[0].id === 'a1', gl1)
+  const accKeys = (await A2('adm_generate', { p_plan: 'basic', p_count: 1 })).data.map((x) => x.key)
+  const HW_G = 'C0C0-0000-C0C0-0000-C0C0-0000-C0C0-0001'
+  const act = await rpc(db, 'lic_activate', { p_key: accKeys[0], p_hwid: HW_G })
+  check('google: activated customer key', act.ok, act)
+  const lg = await rpc(db, 'lic_google_accounts', { p_key: accKeys[0], p_hwid: HW_G, p_token: act.data.token })
+  check('google: customer gets only enabled accounts', lg.ok && lg.data.length === 2 && lg.data.every((a) => a.enabled === true && a.password) && !lg.data.some((a) => a.email === 'acc3@gmail.com'), lg)
+  check('google: customer wrong token rejected', (await rpc(db, 'lic_google_accounts', { p_key: accKeys[0], p_hwid: HW_G, p_token: 'x' })).code === 'SESSION_REPLACED')
+  check('google: anon cannot call admin list', !(await rpc(db, 'adm_google_accounts_list', { p_secret: 'sai', p_hwid: HW_ADMIN })).ok)
+  let gpriv = null
+  await db.exec('set role anon')
+  try { await db.query("select public._google_accounts_clean('[]'::jsonb)") } catch (e) { gpriv = e.message }
+  await db.exec('reset role')
+  check('google: internal clean helper hidden', /permission denied/.test(gpriv ?? ''), gpriv)
+}
+
 const failed = results.filter((r) => !r.ok).length
 console.log(`\n${results.length - failed}/${results.length} PASS`)
 process.exit(failed ? 1 : 0)

@@ -13,6 +13,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { FlowLayoutRect, FlowNavAction, FlowViewState, Result } from '../../shared/types'
 import { db } from '../database/db'
+import { googleLogin } from './google-login.service'
 
 const fail = <T>(code: 'NOT_FOUND' | 'BAD_INPUT', error: string): Result<T> => ({ ok: false, code, error })
 
@@ -138,6 +139,8 @@ class FlowViewService {
     // Giữ zoom riêng của khung khi trang đổi
     wc.on('did-finish-load', () => wc.setZoomFactor(entry.zoom))
 
+    // Chưa có phiên Google (hoặc phiên hết hạn): chọn ngẫu nhiên tài khoản Admin đã lưu để tự đăng nhập
+    googleLogin.start(id, wc)
     void wc.loadURL(profile.url || db.get().settings.defaultFlowUrl).catch(() => undefined)
     db.update(() => (profile.lastOpenedAt = Date.now()))
     db.log('chrome', `Mở Flow nhúng "${profile.name}"`)
@@ -145,6 +148,7 @@ class FlowViewService {
   }
 
   close(id: string): void {
+    googleLogin.cancel(id)
     const e = this.views.get(id)
     if (!e) return
     this.views.delete(id)
