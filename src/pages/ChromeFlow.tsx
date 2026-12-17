@@ -220,6 +220,8 @@ export default function ChromeFlow() {
 
   const runningCount = Object.keys(running).length
   const flowCount = order.filter((id) => flows[id]).length
+  /** Chỉ Admin thấy URL Flow / mở Chrome ngoài (tránh khách copy link công cụ) */
+  const isAdmin = session.role === 'admin'
 
   const cancelBatch = () => (window as unknown as { __cancelFlowBatch?: () => void }).__cancelFlowBatch?.()
 
@@ -432,9 +434,11 @@ export default function ChromeFlow() {
                           <div className="mt-1 flex items-center gap-1.5 text-xs text-ink-muted truncate">
                             <Mail size={12} /> {p.email || 'Chưa ghi chú email'}
                           </div>
-                          <div className="mt-0.5 text-[11px] text-ink-muted/70 font-mono truncate" title={p.url}>
-                            {p.url}
-                          </div>
+                          {isAdmin && (
+                            <div className="mt-0.5 text-[11px] text-ink-muted/70 font-mono truncate" title={p.url}>
+                              {p.url}
+                            </div>
+                          )}
                           <div className="mt-0.5 text-[11px] text-ink-muted/70">Mở lần cuối: {formatDateTime(p.lastOpenedAt)}</div>
                         </div>
                       </div>
@@ -448,14 +452,16 @@ export default function ChromeFlow() {
                             <Power size={14} />
                           </button>
                         )}
-                        <button
-                          className="btn-ghost btn-sm"
-                          title={chromePath ? 'Mở bằng cửa sổ Chrome riêng (tuỳ chọn)' : 'Chưa tìm thấy Chrome trên máy'}
-                          onClick={() => openOne(p)}
-                          disabled={locked || !chromePath}
-                        >
-                          <Chrome size={14} />
-                        </button>
+                        {isAdmin && (
+                          <button
+                            className="btn-ghost btn-sm"
+                            title={chromePath ? 'Mở bằng cửa sổ Chrome riêng (tuỳ chọn)' : 'Chưa tìm thấy Chrome trên máy'}
+                            onClick={() => openOne(p)}
+                            disabled={locked || !chromePath}
+                          >
+                            <Chrome size={14} />
+                          </button>
+                        )}
                         <button
                           className="btn-ghost btn-sm"
                           title="Sửa / Đổi tên"
@@ -477,27 +483,29 @@ export default function ChromeFlow() {
             </div>
           )}
 
-          {/* Chrome ngoài: tuỳ chọn phụ */}
-          <div className="card p-4 flex items-center gap-4">
-            <div className="w-10 h-10 rounded-xl bg-base border border-line grid place-items-center">
-              <Chrome size={18} className="text-ink-muted" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-xs text-ink-muted">
-                Tuỳ chọn: mở profile bằng cửa sổ Chrome riêng (nút <Chrome size={11} className="inline -mt-0.5" /> trên mỗi profile).
-                Phiên đăng nhập của Chrome ngoài tách biệt với phiên trong tool.
+          {/* Chrome ngoài: tuỳ chọn phụ (chỉ Admin) */}
+          {isAdmin && (
+            <div className="card p-4 flex items-center gap-4">
+              <div className="w-10 h-10 rounded-xl bg-base border border-line grid place-items-center">
+                <Chrome size={18} className="text-ink-muted" />
               </div>
-              <div className={cx('font-mono text-[11px] truncate', chromePath ? 'text-ink-body' : 'text-ink-muted')}>
-                {chromePath ?? 'Chưa tìm thấy chrome.exe'}
+              <div className="min-w-0 flex-1">
+                <div className="text-xs text-ink-muted">
+                  Tuỳ chọn: mở profile bằng cửa sổ Chrome riêng (nút <Chrome size={11} className="inline -mt-0.5" /> trên mỗi profile).
+                  Phiên đăng nhập của Chrome ngoài tách biệt với phiên trong tool.
+                </div>
+                <div className={cx('font-mono text-[11px] truncate', chromePath ? 'text-ink-body' : 'text-ink-muted')}>
+                  {chromePath ?? 'Chưa tìm thấy chrome.exe'}
+                </div>
               </div>
+              <button className="btn-ghost btn-sm" onClick={detect}>
+                <ScanSearch size={14} /> Tự dò
+              </button>
+              <button className="btn-ghost btn-sm" onClick={pickChrome}>
+                <FolderOpen size={14} /> Chọn thủ công
+              </button>
             </div>
-            <button className="btn-ghost btn-sm" onClick={detect}>
-              <ScanSearch size={14} /> Tự dò
-            </button>
-            <button className="btn-ghost btn-sm" onClick={pickChrome}>
-              <FolderOpen size={14} /> Chọn thủ công
-            </button>
-          </div>
+          )}
         </div>
       )}
 
@@ -506,6 +514,7 @@ export default function ChromeFlow() {
         profile={editing}
         defaultUrl={settings.defaultFlowUrl}
         nextIndex={profiles.length + 1}
+        showUrl={isAdmin}
         onClose={() => setFormOpen(false)}
         onSaved={setProfiles}
       />

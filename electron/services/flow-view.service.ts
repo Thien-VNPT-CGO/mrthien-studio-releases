@@ -113,6 +113,13 @@ class FlowViewService {
     this.win.contentView.addChildView(view)
 
     const wc = view.webContents
+    // Chặn phím tắt mở DevTools / xem mã nguồn trang (tránh lộ URL Flow)
+    wc.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown') return
+      const k = input.key.toLowerCase()
+      const mod = input.control || input.meta
+      if (k === 'f12' || (mod && input.shift && ['i', 'j', 'c'].includes(k)) || (mod && k === 'u')) event.preventDefault()
+    })
     const push = () => this.emit(id)
     wc.on('did-start-loading', push)
     wc.on('did-stop-loading', push)

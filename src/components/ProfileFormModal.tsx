@@ -9,11 +9,13 @@ interface Props {
   profile: ChromeProfile | null
   defaultUrl: string
   nextIndex: number
+  /** Admin mới được xem/sửa URL Flow (tránh khách copy link công cụ) */
+  showUrl?: boolean
   onClose: () => void
   onSaved: (list: ChromeProfile[]) => void
 }
 
-export default function ProfileFormModal({ open, profile, defaultUrl, nextIndex, onClose, onSaved }: Props) {
+export default function ProfileFormModal({ open, profile, defaultUrl, nextIndex, showUrl = true, onClose, onSaved }: Props) {
   const toast = useToast()
   const [form, setForm] = useState<ChromeProfileInput>({ name: '', email: '', url: '', note: '' })
 
@@ -61,11 +63,13 @@ export default function ProfileFormModal({ open, profile, defaultUrl, nextIndex,
           <label className="label">Email Google (ghi chú)</label>
           <input className="input" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="tenban@gmail.com" />
         </div>
-        <div>
-          <label className="label">URL mặc định khi mở</label>
-          <input className="input font-mono text-xs" value={form.url} onChange={(e) => set('url', e.target.value)} />
-          <p className="mt-1 text-[11px] text-ink-muted">Mặc định mở trang Google Flow.</p>
-        </div>
+        {showUrl && (
+          <div>
+            <label className="label">URL mặc định khi mở</label>
+            <input className="input font-mono text-xs" value={form.url} onChange={(e) => set('url', e.target.value)} />
+            <p className="mt-1 text-[11px] text-ink-muted">Mặc định mở trang Google Flow.</p>
+          </div>
+        )}
         <div>
           <label className="label">Ghi chú</label>
           <textarea className="input min-h-[64px] resize-none" value={form.note} onChange={(e) => set('note', e.target.value)} />

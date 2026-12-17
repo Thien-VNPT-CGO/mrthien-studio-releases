@@ -2,7 +2,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Columns2,
-  ExternalLink,
   Home,
   LayoutGrid,
   Loader2,
@@ -125,7 +124,7 @@ export default function FlowWorkspace({ profiles, flows, order, active, setActiv
                   setActive(id)
                   if (mode === 'grid') setMaxId(maxId === id ? null : maxId ? id : null)
                 }}
-                title={st.title || st.url}
+                title={name(id)}
               >
                 {st.loading ? (
                   <Loader2 size={11} className="animate-spin text-brand" />
@@ -167,7 +166,6 @@ export default function FlowWorkspace({ profiles, flows, order, active, setActiv
             id={id}
             name={name(id)}
             st={flows[id]}
-            big={shown.length === 1}
             maximized={maxId === id}
             canMaximize={mode === 'grid' && visible.length > 1}
             onMaximize={() => setMaxId(maxId === id ? null : id)}
@@ -183,7 +181,6 @@ function FlowPane({
   id,
   name,
   st,
-  big,
   maximized,
   canMaximize,
   onMaximize,
@@ -192,18 +189,11 @@ function FlowPane({
   id: string
   name: string
   st: FlowViewState
-  big: boolean
   maximized: boolean
   canMaximize: boolean
   onMaximize: () => void
   onClose: () => void
 }) {
-  const [addr, setAddr] = useState(st.url)
-  const [editing, setEditing] = useState(false)
-  useEffect(() => {
-    if (!editing) setAddr(st.url)
-  }, [st.url, editing])
-
   const nav = (a: FlowNavAction, url?: string) => void window.api.flow.nav(id, a, url)
   const Btn = ({ title, onClick, disabled, children }: { title: string; onClick: () => void; disabled?: boolean; children: ReactNode }) => (
     <button
@@ -237,32 +227,7 @@ function FlowPane({
         <Btn title="Về trang Flow của profile" onClick={() => nav('home')}>
           <Home size={13} />
         </Btn>
-        <span className="ml-1 text-xs font-bold text-brand whitespace-nowrap max-w-[120px] truncate">{name}</span>
-        {big ? (
-          <input
-            className="flex-1 min-w-0 mx-1 h-6 rounded-md bg-base border border-line px-2 text-[11px] font-mono text-ink-body focus:outline-none focus:border-brand/60"
-            value={addr}
-            spellCheck={false}
-            onFocus={(e) => {
-              setEditing(true)
-              e.currentTarget.select()
-            }}
-            onBlur={() => setEditing(false)}
-            onChange={(e) => setAddr(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                const v = addr.trim()
-                nav('load', /^https?:\/\//i.test(v) ? v : `https://${v}`)
-                e.currentTarget.blur()
-              }
-              if (e.key === 'Escape') e.currentTarget.blur()
-            }}
-          />
-        ) : (
-          <span className="flex-1 min-w-0 mx-1 text-[11px] text-ink-muted truncate" title={st.url}>
-            {st.title || st.url}
-          </span>
-        )}
+        <span className="ml-1 flex-1 min-w-0 text-xs font-bold text-brand whitespace-nowrap truncate">{name}</span>
         {st.loading && <Loader2 size={13} className="animate-spin text-brand shrink-0" />}
         <Btn title="Thu nhỏ trang" onClick={() => nav('zoomOut')}>
           <Minus size={13} />
@@ -282,9 +247,6 @@ function FlowPane({
             {maximized ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
           </Btn>
         )}
-        <Btn title="Mở trang hiện tại bằng trình duyệt mặc định" onClick={() => nav('external')}>
-          <ExternalLink size={13} />
-        </Btn>
         <Btn title="Đóng khung" onClick={onClose}>
           <X size={14} />
         </Btn>

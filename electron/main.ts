@@ -16,6 +16,7 @@ import type {
   ErrorCode,
   FlowLayoutRect,
   FlowNavAction,
+  FlowViewState,
   PlanConfig,
   PlanId,
   Result,
@@ -60,6 +61,12 @@ function broadcastSession(): void {
 
 const ok = <T>(data: T): Result<T> => ({ ok: true, data })
 const fail = <T>(code: ErrorCode, error: string): Result<T> => ({ ok: false, code, error })
+
+/** Phiên hiện tại có phải Admin không (khách dùng license key => role 'user') */
+const isAdminSession = (): boolean => lic().getSession().role === 'admin'
+
+/** Không gửi URL Flow về renderer cho khách (tránh copy link công cụ) */
+const redactFlow = (st: FlowViewState): FlowViewState => (isAdminSession() ? st : { ...st, url: '' })
 
 /** Đăng ký IPC với bắt lỗi tập trung */
 function handle<A extends unknown[], R>(
@@ -278,6 +285,7 @@ function registerIpc(): void {
     return chrome.remove(id)
   })
   handle('chrome:open', async (id: string) => {
+    if (!isAdminSession()) return fail('FORBIDDEN', 'Mở Chrome ngoài chỉ dành cho Admin. Hãy dùng Google Flow trong tool.')
     const c = await chromeCheck()
     if (!c.ok) return c
     const r = chrome.open(id)
@@ -285,6 +293,7 @@ function registerIpc(): void {
     return r
   })
   handle('chrome:openBatch', async (opts: BatchOpenOptions) => {
+    if (!isAdminSession()) return fail('FORBIDDEN', 'Mở Chrome ngoài chỉ dành cho Admin.')
     const c = await gateActive()
     if (!c.ok) return c
     const r = await chrome.openBatch(opts, chromeCheck, (done, total, name) =>
@@ -294,18 +303,25 @@ function registerIpc(): void {
     return r
   })
   // ---------- Flow nhúng trong app ----------
-  handle('flow:list', () => ok(flowViews.list()))
+  handle('flow:list', () => ok(flowViews.list().map(redactFlow)))
   handle('flow:open', async (id: string) => {
     if (!flowViews.isOpen(String(id))) {
       const c = await chromeCheck()
       broadcastSession()
       if (!c.ok) return c
     }
-    return flowViews.open(String(id))
+    const r = flowViews.open(String(id))
+    return r.ok ? ok(redactFlow(r.data)) : r
   })
   handle('flow:close', (id: string) => ok(flowViews.close(String(id))))
   handle('flow:closeAll', () => ok(flowViews.closeAll()))
-  handle('flow:nav', (id: string, action: FlowNavAction, url?: string) => flowViews.nav(String(id), action, url))
+  handle('flow:nav', (id: string, action: FlowNavAction, url?: string) => {
+    if ((action === 'external' || action === 'load' || action === 'devtools') && !isAdminSession()) {
+      return fail('FORBIDDEN', 'Chức năng này chỉ dành cho Admin.')
+    }
+    const r = flowViews.nav(String(id), action, url)
+    return r.ok ? ok(redactFlow(r.data)) : r
+  })
   ipcMain.on('flow:layout', (_e, rects: FlowLayoutRect[]) => {
     if (Array.isArray(rects)) flowViews.layout(rects.slice(0, 32))
   })
@@ -539,7 +555,7 @@ if (!app.requestSingleInstanceLock()) {
     catalog.setProgressListener((p) => send('catalog:progress', p))
     flowViews.attach(
       win!,
-      (st) => send('flow:state', st),
+      (st) => send('flow:state', redactFlow(st)),
       (id) => send('flow:closed', id),
     )
     scheduleTimers()

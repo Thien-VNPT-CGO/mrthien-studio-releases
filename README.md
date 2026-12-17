@@ -3,7 +3,7 @@
 Ứng dụng desktop Windows (Electron + React + TypeScript + Vite + Tailwind) gồm:
 
 - **Kho Tool AI**: tích hợp & khởi chạy file `.exe/.bat/.cmd`, tự trích icon, trạng thái Đang chạy / Sẵn sàng, tắt tiến trình.
-- **Multi-Chrome Google Flow**: mỗi profile là một thư mục `--user-data-dir` riêng (cookie/session độc lập), mở từng profile hoặc hàng loạt có delay, xếp cửa sổ dạng lưới, mở tab mới, đổi tên, xóa.
+- **Multi-Chrome Google Flow**: mỗi profile là một thư mục `--user-data-dir` riêng (cookie/session độc lập), mở từng profile hoặc hàng loạt có delay, xếp cửa sổ dạng lưới, mở tab mới, đổi tên, xóa. Khung Flow nhúng **ẩn thanh địa chỉ/link với tài khoản khách** (chỉ Admin thấy URL) để tránh lộ link công cụ.
 - **Gói cước & lượt dùng**: 6 gói (Trải nghiệm → Vĩnh viễn), lượt dùng tự reset lúc 00:00, tự khóa khi hết hạn và hiện bảng giá, nhập mã mới thì **cộng dồn** hạn dùng.
 - **Admin Dashboard**: tạo mã `MRTHIEN-XXXX-XXXX-XXXX`, quản lý key (gia hạn, khóa, reset HWID, xuất CSV), sửa giá / lượt dùng, cài đặt thanh toán, đổi mật khẩu, **xác thực 2 lớp (2FA/TOTP)**, nhật ký.
 - **Khóa máy HWID**: UUID Mainboard + CPU ProcessorId + Serial ổ cứng + Serial Mainboard → SHA-256. Sai máy → popup cảnh báo + nút mở Zalo Admin `0941615312` + copy HWID.
