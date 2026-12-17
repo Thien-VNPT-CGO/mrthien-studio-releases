@@ -133,3 +133,6 @@ grant execute on function
   public.adm_google_accounts_list(text, text),
   public.adm_google_accounts_set(text, text, jsonb)
 to anon, authenticated;
+
+-- Báo PostgREST nạp lại schema cache để gọi được các RPC mới ngay (không cần chờ)
+notify pgrst, 'reload schema';
