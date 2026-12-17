@@ -18,6 +18,10 @@
       "to": "icon.png"
     }
   ],
+  "asarUnpack": [
+    "node_modules/koffi/**/*",
+    "node_modules/@koromix/**/*"
+  ],
   "win": {
     "target": [
       {

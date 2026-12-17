@@ -208,6 +208,25 @@ export interface FlowLayoutRect {
   height: number
 }
 
+/** Trạng thái nhúng cửa sổ tool .exe vào Studio */
+export interface ToolEmbedState {
+  /** Id dùng với launcher: id tool tự thêm, hoặc "cat:<id>" với tool trong kho */
+  id: string
+  name: string
+  pid: number
+  state: 'finding' | 'embedded' | 'failed'
+  message?: string
+}
+
+/** Vị trí vùng hiển thị tool nhúng (px CSS, tính từ góc trái-trên cửa sổ) */
+export interface EmbedLayoutRect {
+  id: string
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
 export type FlowNavAction =
   | 'back'
   | 'forward'

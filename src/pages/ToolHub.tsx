@@ -1,5 +1,5 @@
 import { AnimatePresence } from 'framer-motion'
-import { Boxes, Cloud, Plus, RefreshCw, Search } from 'lucide-react'
+import { Boxes, Cloud, MonitorPlay, Plus, RefreshCw, Search } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { TOOL_CATEGORIES, type CatalogToolState, type ToolItem, type ToolKeyGrant } from '../../shared/types'
 import CatalogCard from '../components/CatalogCard'
@@ -10,6 +10,7 @@ import ToolFormModal from '../components/ToolFormModal'
 import { useToast } from '../components/Toast'
 import Topbar from '../components/Topbar'
 import { cx } from '../lib/format'
+import { useEmbeddedTool } from '../lib/embed'
 import { useApp } from '../lib/store'
 
 export default function ToolHub() {
@@ -27,6 +28,14 @@ export default function ToolHub() {
   const [catalogError, setCatalogError] = useState<string | null>(null)
   const [syncing, setSyncing] = useState(false)
   const [grant, setGrant] = useState<ToolKeyGrant | null>(null)
+  const [embedded, setEmbedded] = useEmbeddedTool()
+  const [embed, setEmbed] = useState(() => {
+    try {
+      return localStorage.getItem('mrthien.embedTools') !== '0'
+    } catch {
+      return true
+    }
+  })
 
   const canManage = session.role === 'admin' || settings.allowUserAddTools
   const locked = session.expired
@@ -101,11 +110,30 @@ export default function ToolHub() {
     [catalog, cat, q],
   )
 
+  const syncEmbedded = useCallback(
+    async (id: string) => {
+      const r = await window.api.embed.list()
+      if (!r.ok) return
+      const s = r.data.find((x) => x.id === id)
+      if (s) setEmbedded((cur) => (cur && cur.id === id ? s : cur))
+    },
+    [setEmbedded],
+  )
+
   const launchCatalog = async (t: CatalogToolState) => {
+    if (embedded) {
+      await window.api.embed.detach(embedded.id)
+      setEmbedded(null)
+    }
     setBusyId(t.id)
-    const r = await window.api.catalog.launch(t.id)
+    const r = await window.api.catalog.launch(t.id, embed)
     setBusyId(null)
     if (r.ok) {
+      if (r.data.embedId) {
+        const id = r.data.embedId
+        setEmbedded({ id, name: t.name, pid: r.data.pid, state: 'finding' })
+        void syncEmbedded(id)
+      }
       toast('success', `Đã khởi chạy "${t.name}" (−1 lượt).`)
       if (r.data.key) setGrant(r.data.key)
       const s = await window.api.auth.session()
@@ -135,10 +163,19 @@ export default function ToolHub() {
   )
 
   const launch = async (t: ToolItem) => {
+    if (embedded) {
+      await window.api.embed.detach(embedded.id)
+      setEmbedded(null)
+    }
     setBusyId(t.id)
-    const r = await window.api.tools.launch(t.id)
+    const r = await window.api.tools.launch(t.id, embed)
     setBusyId(null)
     if (r.ok) {
+      if (r.data.embedId) {
+        const id = r.data.embedId
+        setEmbedded({ id, name: t.name, pid: r.data.pid, state: 'finding' })
+        void syncEmbedded(id)
+      }
       toast('success', `Đã khởi chạy "${t.name}" (−1 lượt).`)
       const s = await window.api.auth.session()
       if (s.ok) setSession(s.data)
@@ -209,6 +246,21 @@ export default function ToolHub() {
               <RefreshCw size={16} className={cx(syncing && 'animate-spin')} /> Đồng bộ
             </button>
           )}
+          <button
+            className={cx('btn-ghost', embed && 'border-brand/40 text-brand')}
+            onClick={() => {
+              const next = !embed
+              setEmbed(next)
+              try {
+                localStorage.setItem('mrthien.embedTools', next ? '1' : '0')
+              } catch {
+                /* bỏ qua */
+              }
+            }}
+            title="Chạy tool ngay trong cửa sổ Studio thay vì mở cửa sổ riêng"
+          >
+            <MonitorPlay size={16} /> {embed ? 'Chạy trong Studio' : 'Cửa sổ riêng'}
+          </button>
           {canManage && (
             <button
               className="btn-primary"

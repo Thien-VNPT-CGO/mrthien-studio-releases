@@ -38,6 +38,7 @@
     "vite-plugin-electron": "^0.29.0"
   },
   "dependencies": {
-    "electron-updater": "^6.8.11"
+    "electron-updater": "^6.8.11",
+    "koffi": "^3.5.0"
   }
 }

@@ -13,6 +13,7 @@ import type {
   ToolKeyGrant,
   ChromeProfileInput,
   DialogFilter,
+  EmbedLayoutRect,
   ErrorCode,
   FlowLayoutRect,
   FlowNavAction,
@@ -30,6 +31,7 @@ import { launcher } from './services/launcher.service'
 import { updater } from './services/updater.service'
 import { flowViews } from './services/flow-view.service'
 import { catalog, catalogRunId, listZipEntries } from './services/catalog.service'
+import { embedTools } from './services/embed.service'
 import { initLicense, lic } from './services/license.provider'
 
 process.env.APP_ROOT = path.join(__dirname, '..')
@@ -187,7 +189,7 @@ function registerIpc(): void {
     return c.ok ? launcher.remove(id) : c
   })
   handle('tools:extractIcon', async (exePath: string) => ok(await launcher.extractIcon(exePath)))
-  handle('tools:launch', async (id: string) => {
+  handle('tools:launch', async (id: string, embed?: boolean) => {
     const tool = launcher.list().find((t) => t.id === id)
     if (!tool) return fail('NOT_FOUND', 'Không tìm thấy tool.')
     if (!fs.existsSync(tool.exePath)) return fail('NOT_FOUND', `File không còn tồn tại: ${tool.exePath}`)
@@ -196,7 +198,10 @@ function registerIpc(): void {
     const used = await gateConsume(`Chạy tool "${tool.name}"`)
     broadcastSession()
     if (!used.ok) return used
-    return launcher.launch(id)
+    const run = launcher.launch(id)
+    if (!run.ok) return run
+    if (embed) embedTools.begin({ id, name: tool.name, pid: run.data, exePath: tool.exePath })
+    return ok({ pid: run.data, embedId: embed ? id : null })
   })
   // ---------- Kho tool tập trung ----------
   const findCatalog = async (id: string): Promise<Result<CatalogTool>> => {
@@ -221,7 +226,7 @@ function registerIpc(): void {
     const r = await catalog.install(t.data)
     return r.ok ? ok(true) : r
   })
-  handle('catalog:launch', async (id: string) => {
+  handle('catalog:launch', async (id: string, embed?: boolean) => {
     const a = await gateActive()
     if (!a.ok) return a
     const t = await findCatalog(String(id))
@@ -246,7 +251,13 @@ function registerIpc(): void {
     broadcastSession()
     if (!used.ok) return used
     const run = catalog.launch(t.data)
-    return run.ok ? ok({ pid: run.data, key }) : run
+    if (!run.ok) return run
+    const runId = catalogRunId(t.data.id)
+    if (embed) {
+      const inst = db.get().managedTools[t.data.id]
+      embedTools.begin({ id: runId, name: t.data.name, pid: run.data, exePath: inst?.exePath ?? '' })
+    }
+    return ok({ pid: run.data, key, embedId: embed ? runId : null })
   })
   handle('catalog:key', async (id: string) => {
     const a = await gateActive()
@@ -256,6 +267,21 @@ function registerIpc(): void {
   handle('catalog:stop', (id: string) => launcher.stop(catalogRunId(String(id))))
 
   handle('tools:stop', async (id: string) => launcher.stop(id))
+
+  // ---------- Nhúng cửa sổ tool vào Studio ----------
+  handle('embed:list', () => ok(embedTools.list()))
+  handle('embed:detach', (id: string) => {
+    embedTools.detach(String(id))
+    return ok(true)
+  })
+  handle('embed:stop', async (id: string) => {
+    await launcher.stop(String(id))
+    embedTools.forget(String(id))
+    return ok(true)
+  })
+  ipcMain.on('embed:layout', (_e, rects: EmbedLayoutRect[]) => {
+    if (Array.isArray(rects)) embedTools.layout(rects.slice(0, 16))
+  })
 
   // ---------- Chrome Flow ----------
   const chromeCheck = (): Promise<Result<SessionInfo>> =>
@@ -517,6 +543,8 @@ function createWindow(): void {
   win.once('ready-to-show', () => win?.show())
   win.on('maximize', () => send('win:maximized', true))
   win.on('unmaximize', () => send('win:maximized', false))
+  // Tách các cửa sổ tool đang nhúng trước khi hủy cửa sổ cha (nếu không Windows sẽ hủy chúng theo)
+  win.on('close', () => embedTools.detachAll())
   // Không cho trang điều hướng hay mở cửa sổ lạ
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https:\/\//i.test(url)) void shell.openExternal(url)
@@ -546,7 +574,11 @@ if (!app.requestSingleInstanceLock()) {
     db.init()
     const backend = initLicense()
     backend.setHwid(await getHwid())
-    launcher.onStatus((id, pid) => send('tools:status', { id, pid }))
+    launcher.onStatus((id, pid) => {
+      send('tools:status', { id, pid })
+      // Tiến trình tool đã thoát => bỏ trạng thái nhúng
+      if (!pid) embedTools.forget(id)
+    })
     chrome.onStatus((id, pid) => send('chrome:status', { id, pid }))
     registerIpc()
     db.log('system', `Khởi động ứng dụng (bản quyền ${backend.mode === 'online' ? 'ONLINE' : 'OFFLINE'})`)
@@ -558,6 +590,11 @@ if (!app.requestSingleInstanceLock()) {
       (st) => send('flow:state', redactFlow(st)),
       (id) => send('flow:closed', id),
     )
+    embedTools.attach(
+      win!,
+      (st) => send('embed:state', st),
+      (id) => send('embed:closed', id),
+    )
     scheduleTimers()
     if (backend.mode === 'online') void backend.refresh().then(broadcastSession)
   })
@@ -566,5 +603,8 @@ if (!app.requestSingleInstanceLock()) {
     db.flush()
     app.quit()
   })
-  app.on('before-quit', () => db.flush())
+  app.on('before-quit', () => {
+    embedTools.detachAll()
+    db.flush()
+  })
 }

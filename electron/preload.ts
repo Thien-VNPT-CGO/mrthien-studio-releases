@@ -24,6 +24,8 @@ import type {
   CatalogProgress,
   CatalogToolInput,
   CatalogToolState,
+  EmbedLayoutRect,
+  ToolEmbedState,
   ToolKeyGrant,
   ToolKeyRecord,
   TotpSetup,
@@ -75,7 +77,7 @@ const api = {
     update: (id: string, input: ToolInput) => call<ToolItem[]>('tools:update', id, input),
     remove: (id: string) => call<ToolItem[]>('tools:remove', id),
     extractIcon: (exePath: string) => call<string | null>('tools:extractIcon', exePath),
-    launch: (id: string) => call<number>('tools:launch', id),
+    launch: (id: string, embed?: boolean) => call<{ pid: number; embedId: string | null }>('tools:launch', id, embed ?? false),
     stop: (id: string) => call<true>('tools:stop', id),
     onStatus: (cb: (s: { id: string; pid: number | null }) => void) => on('tools:status', cb),
   },
@@ -100,10 +102,20 @@ const api = {
   catalog: {
     list: () => call<CatalogToolState[]>('catalog:list'),
     install: (id: string) => call<true>('catalog:install', id),
-    launch: (id: string) => call<{ pid: number; key: ToolKeyGrant | null }>('catalog:launch', id),
+    launch: (id: string, embed?: boolean) =>
+      call<{ pid: number; key: ToolKeyGrant | null; embedId: string | null }>('catalog:launch', id, embed ?? false),
     key: (id: string) => call<ToolKeyGrant | null>('catalog:key', id),
     stop: (id: string) => call<true>('catalog:stop', id),
     onProgress: (cb: (p: CatalogProgress) => void) => on('catalog:progress', cb),
+  },
+  embed: {
+    /** Gửi vị trí vùng hiển thị tool nhúng (gọi liên tục khi giao diện đổi kích thước) */
+    layout: (rects: EmbedLayoutRect[]) => ipcRenderer.send('embed:layout', rects),
+    detach: (id: string) => call<boolean>('embed:detach', id),
+    stop: (id: string) => call<boolean>('embed:stop', id),
+    list: () => call<ToolEmbedState[]>('embed:list'),
+    onState: (cb: (s: ToolEmbedState) => void) => on('embed:state', cb),
+    onClosed: (cb: (id: string) => void) => on('embed:closed', cb),
   },
   flow: {
     list: () => call<FlowViewState[]>('flow:list'),

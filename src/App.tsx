@@ -6,6 +6,8 @@ import Modal from './components/Modal'
 import Sidebar from './components/Sidebar'
 import Titlebar from './components/Titlebar'
 import { MandatoryUpdateOverlay, UpdateBanner, useUpdateStatus } from './components/UpdateNotice'
+import EmbeddedToolView from './components/EmbeddedToolView'
+import { useEmbeddedTool } from './lib/embed'
 import { AppCtx, type AppState, type PageId } from './lib/store'
 import AdminPanel from './pages/AdminPanel'
 import ChromeFlow from './pages/ChromeFlow'
@@ -18,6 +20,7 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const [page, setPage] = useState<PageId>('tools')
   const [renewOpen, setRenewOpen] = useState(false)
+  const [embedded, setEmbedded] = useEmbeddedTool()
   const update = useUpdateStatus()
 
   const reloadSettings = useCallback(async () => {
@@ -42,6 +45,37 @@ export default function App() {
   useEffect(() => {
     if (page === 'admin' && session?.role !== 'admin') setPage('tools')
   }, [page, session?.role])
+
+  // Trạng thái tool đang nhúng trong Studio (nhận cập nhật từ main process)
+  useEffect(() => {
+    const offState = window.api.embed.onState((s) =>
+      setEmbedded((cur) => (cur && cur.id === s.id ? s : cur)),
+    )
+    const offClosed = window.api.embed.onClosed((id) =>
+      setEmbedded((cur) => (cur && cur.id === id ? null : cur)),
+    )
+    void window.api.embed.list().then((r) => {
+      if (r.ok && r.data.length) setEmbedded((cur) => cur ?? r.data[0])
+    })
+    return () => {
+      offState()
+      offClosed()
+    }
+  }, [setEmbedded])
+
+  const stopEmbedded = useCallback(async () => {
+    const id = embedded?.id
+    if (!id) return
+    setEmbedded(null)
+    await window.api.embed.stop(id)
+  }, [embedded?.id, setEmbedded])
+
+  const detachEmbedded = useCallback(async () => {
+    const id = embedded?.id
+    if (!id) return
+    setEmbedded(null)
+    await window.api.embed.detach(id)
+  }, [embedded?.id, setEmbedded])
 
   const ctx = useMemo<AppState | null>(
     () =>
@@ -82,7 +116,7 @@ export default function App() {
         ) : (
           <div className="flex-1 flex min-h-0">
             <Sidebar page={page} />
-            <main className="flex-1 flex flex-col min-w-0">
+            <main className="flex-1 flex flex-col min-w-0 relative">
               {ctx.session.warning && (
                 <div className="bg-danger/15 border-b border-danger/40 px-8 py-2 text-sm text-danger flex items-center gap-2">
                   <AlertTriangle size={16} /> {ctx.session.warning}
@@ -103,6 +137,16 @@ export default function App() {
                   {page === 'admin' && ctx.session.role === 'admin' && <AdminPanel />}
                 </motion.div>
               </AnimatePresence>
+              {embedded && page === 'tools' && (
+                <div className="absolute inset-0 z-20 bg-base flex flex-col min-h-0">
+                  <EmbeddedToolView
+                    state={embedded}
+                    onStop={() => void stopEmbedded()}
+                    onDetach={() => void detachEmbedded()}
+                    onClose={() => setEmbedded(null)}
+                  />
+                </div>
+              )}
             </main>
           </div>
         )}

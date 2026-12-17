@@ -23,7 +23,7 @@ export default defineConfig({
         vite: {
           build: {
             outDir: 'dist-electron',
-            rollupOptions: { external: ['electron', 'electron-updater'] },
+            rollupOptions: { external: ['electron', 'electron-updater', 'koffi'] },
           },
         },
       },
