@@ -8,7 +8,7 @@
  * main đặt WebContentsView đè đúng vị trí đó. Khung nào không có trong layout thì bị ẩn
  * (vẫn chạy nền, không mất tiến trình tạo video).
  */
-import { app, session, WebContentsView, type BrowserWindow, type Session } from 'electron'
+import { app, session, shell, WebContentsView, type BrowserWindow, type Session } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { FlowLayoutRect, FlowNavAction, FlowViewState, Result } from '../../shared/types'
@@ -231,6 +231,9 @@ class FlowViewService {
       }
       case 'devtools':
         wc.openDevTools({ mode: 'detach' })
+        break
+      case 'external':
+        void shell.openExternal(wc.getURL())
         break
     }
     const st = this.state(id, e)

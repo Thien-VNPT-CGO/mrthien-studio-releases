@@ -3,7 +3,7 @@
 Ứng dụng desktop Windows (Electron + React + TypeScript + Vite + Tailwind) gồm:
 
 - **Kho Tool AI**: tích hợp & khởi chạy file `.exe/.bat/.cmd`, tự trích icon, trạng thái Đang chạy / Sẵn sàng, tắt tiến trình; chạy nhúng trong Studio hoặc cửa sổ riêng; **thu nhỏ/đóng xuống khay hệ thống vẫn chạy nền**, mở lại Studio vẫn theo dõi / dùng tiếp / tắt được tool đang chạy.
-- **Multi-Profile Google Flow**: mỗi profile có dữ liệu phiên riêng (cookie/session độc lập), mở từng profile hoặc hàng loạt có delay, xếp khung dạng lưới/tab, tạo nhanh nhiều profile, đổi tên, xóa. Khung Flow nhúng **ẩn thanh địa chỉ/link với tài khoản khách** (chỉ Admin thấy URL) để tránh lộ link công cụ. Chỉ mở Flow **trong tool** (không còn tuỳ chọn mở Chrome bên ngoài).
+- **Multi-Chrome Google Flow**: mỗi profile là một thư mục `--user-data-dir` riêng (cookie/session độc lập), mở từng profile hoặc hàng loạt có delay, xếp cửa sổ dạng lưới, mở tab mới, đổi tên, xóa. Khung Flow nhúng **ẩn thanh địa chỉ/link với tài khoản khách** (chỉ Admin thấy URL) để tránh lộ link công cụ. Tuỳ chọn mở bằng cửa sổ Chrome riêng bên ngoài **chỉ hiển thị và dùng được với tài khoản Admin**; khách chỉ mở Flow trong tool.
 - **Tài khoản Google tự động đăng nhập Flow** (Admin → *Tài khoản Google*): lưu danh sách tài khoản Google (kèm khóa TOTP nếu bật 2FA), bật/tắt từng tài khoản. Khi khách mở một profile Flow **chưa đăng nhập Google**, app chọn **ngẫu nhiên** một tài khoản đang bật rồi tự điền email → mật khẩu → mã 2FA trên trang đăng nhập Google, có thanh trạng thái ngay trên khung Flow. Chế độ online đồng bộ danh sách từ server (`adm_google_accounts_*` / `lic_google_accounts`).
 - **Gói cước & lượt dùng**: 6 gói (Trải nghiệm → Vĩnh viễn), lượt dùng tự reset lúc 00:00, tự khóa khi hết hạn và hiện bảng giá, nhập mã mới thì **cộng dồn** hạn dùng.
 - **Admin Dashboard**: tạo mã `MRTHIEN-XXXX-XXXX-XXXX`, quản lý key (gia hạn, khóa, reset HWID, xuất CSV), sửa giá / lượt dùng, cài đặt thanh toán, đổi mật khẩu, **xác thực 2 lớp (2FA/TOTP)**, nhật ký.
@@ -264,7 +264,7 @@ electron/
     launcher.service.ts    # Chạy / dừng tool .exe (taskkill /T), lưu PID để theo dõi sau khi mở lại Studio
     catalog.service.ts     # Kho tool tập trung: đẩy lên GitHub, tải + kiểm tra SHA-256, giải nén
     flow-view.service.ts   # Google Flow nhúng trong app (WebContentsView)
-    chrome.service.ts      # Quản lý profile Google Flow (dữ liệu phiên riêng từng profile)
+    chrome.service.ts      # Multi-profile Chrome, mở hàng loạt, xếp lưới
 shared/types.ts            # Kiểu dữ liệu dùng chung
 src/
   App.tsx, main.tsx, index.css

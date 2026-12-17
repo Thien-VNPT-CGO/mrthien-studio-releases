@@ -4,6 +4,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type {
   AppSettings,
+  BatchOpenOptions,
   ChromeProfile,
   ChromeProfileInput,
   DialogFilter,
@@ -83,11 +84,22 @@ const api = {
     onStatus: (cb: (s: { id: string; pid: number | null }) => void) => on('tools:status', cb),
   },
   chrome: {
-    list: () => call<ChromeProfile[]>('chrome:list'),
+    list: () =>
+      call<{ profiles: ChromeProfile[]; running: Record<string, number>; chromePath: string | null }>('chrome:list'),
+    detect: () => call<string>('chrome:detect'),
+    setPath: (p: string) => call<string>('chrome:setPath', p),
     create: (input: ChromeProfileInput) => call<ChromeProfile[]>('chrome:create', input),
     createMany: (prefix: string, count: number) => call<ChromeProfile[]>('chrome:createMany', prefix, count),
     update: (id: string, input: ChromeProfileInput) => call<ChromeProfile[]>('chrome:update', id, input),
     remove: (id: string) => call<ChromeProfile[]>('chrome:remove', id),
+    open: (id: string) => call<number>('chrome:open', id),
+    openBatch: (opts: BatchOpenOptions) => call<{ opened: number; errors: string[] }>('chrome:openBatch', opts),
+    cancelBatch: () => call<void>('chrome:cancelBatch'),
+    close: (id: string) => call<true>('chrome:close', id),
+    closeAll: () => call<true>('chrome:closeAll'),
+    onStatus: (cb: (s: { id: string; pid: number | null }) => void) => on('chrome:status', cb),
+    onBatchProgress: (cb: (p: { done: number; total: number; name: string }) => void) =>
+      on('chrome:batchProgress', cb),
   },
   catalog: {
     list: () => call<CatalogToolState[]>('catalog:list'),

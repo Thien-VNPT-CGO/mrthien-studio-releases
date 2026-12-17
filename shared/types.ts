@@ -161,6 +161,12 @@ export interface RunningState {
   chrome: Record<string, number>
 }
 
+export interface BatchOpenOptions {
+  ids: string[]
+  delayMs: number
+  layout: 'grid' | 'default'
+}
+
 export type ErrorCode =
   | 'UPDATE_REQUIRED'
   | 'INVALID_KEY'
@@ -258,6 +264,7 @@ export type FlowNavAction =
   | 'zoomOut'
   | 'zoomReset'
   | 'devtools'
+  | 'external'
 
 export interface FlowViewState {
   id: string
