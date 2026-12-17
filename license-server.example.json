@@ -1,0 +1,5 @@
+{
+  "url": "https://YOUR-PROJECT.supabase.co",
+  "anonKey": "DIEN_PUBLISHABLE_HOAC_ANON_KEY_O_DAY",
+  "updateUrl": "https://github.com/USER/REPO/releases/latest/download"
+}
