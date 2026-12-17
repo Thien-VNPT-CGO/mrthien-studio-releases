@@ -7,7 +7,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type {
   AppSettings,
-  BatchOpenOptions,
   CatalogTool,
   CatalogToolInput,
   ToolKeyGrant,
@@ -372,13 +371,7 @@ function registerIpc(): void {
   const chromeCheck = (): Promise<Result<SessionInfo>> =>
     lic().getSettings().chromeConsumesUse ? gateConsume('Mở Chrome Flow') : gateActive()
 
-  handle('chrome:list', () => ok({ profiles: chrome.list(), running: chrome.running(), chromePath: chrome.resolvePath() }))
-  handle('chrome:detect', () => {
-    const p = chrome.detect()
-    if (!p) return fail('NOT_FOUND', 'Không tự tìm thấy Chrome. Vui lòng chọn thủ công.')
-    return chrome.setPath(p)
-  })
-  handle('chrome:setPath', (p: string) => chrome.setPath(String(p)))
+  handle('chrome:list', () => ok(chrome.list()))
   handle('chrome:create', async (input: ChromeProfileInput) => {
     const c = await gateActive()
     return c.ok ? chrome.create(input) : c
@@ -394,24 +387,6 @@ function registerIpc(): void {
   handle('chrome:remove', async (id: string) => {
     await flowViews.clearData(String(id))
     return chrome.remove(id)
-  })
-  handle('chrome:open', async (id: string) => {
-    if (!isAdminSession()) return fail('FORBIDDEN', 'Mở Chrome ngoài chỉ dành cho Admin. Hãy dùng Google Flow trong tool.')
-    const c = await chromeCheck()
-    if (!c.ok) return c
-    const r = chrome.open(id)
-    broadcastSession()
-    return r
-  })
-  handle('chrome:openBatch', async (opts: BatchOpenOptions) => {
-    if (!isAdminSession()) return fail('FORBIDDEN', 'Mở Chrome ngoài chỉ dành cho Admin.')
-    const c = await gateActive()
-    if (!c.ok) return c
-    const r = await chrome.openBatch(opts, chromeCheck, (done, total, name) =>
-      send('chrome:batchProgress', { done, total, name }),
-    )
-    broadcastSession()
-    return r
   })
   // ---------- Flow nhúng trong app ----------
   handle('flow:list', () => ok(flowViews.list().map(redactFlow)))
@@ -429,7 +404,7 @@ function registerIpc(): void {
   handle('flow:close', (id: string) => ok(flowViews.close(String(id))))
   handle('flow:closeAll', () => ok(flowViews.closeAll()))
   handle('flow:nav', (id: string, action: FlowNavAction, url?: string) => {
-    if ((action === 'external' || action === 'load' || action === 'devtools') && !isAdminSession()) {
+    if ((action === 'load' || action === 'devtools') && !isAdminSession()) {
       return fail('FORBIDDEN', 'Chức năng này chỉ dành cho Admin.')
     }
     const r = flowViews.nav(String(id), action, url)
@@ -438,10 +413,6 @@ function registerIpc(): void {
   ipcMain.on('flow:layout', (_e, rects: FlowLayoutRect[]) => {
     if (Array.isArray(rects)) flowViews.layout(rects.slice(0, 32))
   })
-
-  handle('chrome:cancelBatch', () => ok(chrome.cancelBatch()))
-  handle('chrome:close', async (id: string) => chrome.close(id))
-  handle('chrome:closeAll', async () => chrome.closeAll())
 
   // ---------- Admin ----------
   const admin = <A extends unknown[], R>(channel: string, fn: (...args: A) => Result<R> | Promise<Result<R>>) =>
@@ -675,7 +646,6 @@ if (!app.requestSingleInstanceLock()) {
       // Tiến trình tool đã thoát => bỏ trạng thái nhúng
       if (!pid) embedTools.forget(id)
     })
-    chrome.onStatus((id, pid) => send('chrome:status', { id, pid }))
     registerIpc()
     db.log('system', `Khởi động ứng dụng (bản quyền ${backend.mode === 'online' ? 'ONLINE' : 'OFFLINE'})`)
     createWindow()

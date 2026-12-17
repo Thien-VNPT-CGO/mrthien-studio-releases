@@ -6,7 +6,6 @@ import {
   Chrome,
   Eye,
   MonitorPlay,
-  FolderOpen,
   Loader2,
   Lock,
   Mail,
@@ -15,7 +14,6 @@ import {
   Plus,
   Power,
   Rocket,
-  ScanSearch,
   Square,
   Trash2,
   Users,
@@ -37,8 +35,6 @@ export default function ChromeFlow() {
   const toast = useToast()
   const confirm = useConfirm()
   const [profiles, setProfiles] = useState<ChromeProfile[]>([])
-  const [running, setRunning] = useState<Record<string, number>>({})
-  const [chromePath, setChromePath] = useState<string | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [delaySec, setDelaySec] = useState(3)
   const [tab, setTab] = useState<'workspace' | 'profiles'>('profiles')
@@ -59,24 +55,11 @@ export default function ChromeFlow() {
 
   const load = useCallback(async () => {
     const r = await window.api.chrome.list()
-    if (r.ok) {
-      setProfiles(r.data.profiles)
-      setRunning(r.data.running)
-      setChromePath(r.data.chromePath)
-    }
+    if (r.ok) setProfiles(r.data)
   }, [])
 
   useEffect(() => {
     void load()
-    const off1 = window.api.chrome.onStatus(({ id, pid }) =>
-      setRunning((m) => {
-        const n = { ...m }
-        if (pid) n[id] = pid
-        else delete n[id]
-        return n
-      }),
-    )
-    const off2 = window.api.chrome.onBatchProgress(setProgress)
     // Khung Flow nhúng
     void window.api.flow.list().then((r) => {
       if (!r.ok) return
@@ -132,8 +115,6 @@ export default function ChromeFlow() {
     })
     const timers = loginTimers.current
     return () => {
-      off1()
-      off2()
       off3()
       off4()
       off5()
@@ -182,14 +163,6 @@ export default function ChromeFlow() {
       setTab('workspace')
     }
     return true
-  }
-
-  /** Mở bằng cửa sổ Chrome riêng bên ngoài (tuỳ chọn) */
-  const openOne = async (p: ChromeProfile) => {
-    const r = await window.api.chrome.open(p.id)
-    void load()
-    if (r.ok) toast('success', running[p.id] ? `Mở tab mới trong "${p.name}".` : `Đã mở "${p.name}".`)
-    else handleErr(r.code, r.error)
   }
 
   const openBatch = async () => {
@@ -241,27 +214,8 @@ export default function ChromeFlow() {
     } else toast('error', r.error)
   }
 
-  const pickChrome = async () => {
-    const r = await window.api.app.pickFile('Chọn chrome.exe', [{ name: 'Chrome', extensions: ['exe'] }])
-    if (!r.ok || !r.data) return
-    const s = await window.api.chrome.setPath(r.data)
-    if (s.ok) {
-      setChromePath(s.data)
-      toast('success', 'Đã lưu đường dẫn Chrome.')
-    } else toast('error', s.error)
-  }
-
-  const detect = async () => {
-    const r = await window.api.chrome.detect()
-    if (r.ok) {
-      setChromePath(r.data)
-      toast('success', 'Đã tìm thấy Google Chrome.')
-    } else toast('error', r.error)
-  }
-
-  const runningCount = Object.keys(running).length
   const flowCount = order.filter((id) => flows[id]).length
-  /** Chỉ Admin thấy URL Flow / mở Chrome ngoài (tránh khách copy link công cụ) */
+  /** Chỉ Admin thấy URL Flow (tránh khách copy link công cụ) */
   const isAdmin = session.role === 'admin'
 
   const cancelBatch = () => (window as unknown as { __cancelFlowBatch?: () => void }).__cancelFlowBatch?.()
@@ -393,14 +347,8 @@ export default function ChromeFlow() {
             <button className="btn-primary btn-sm" onClick={openBatch} disabled={locked || !selected.size || !!progress}>
               {locked ? <Lock size={14} /> : <Rocket size={14} />} Mở hàng loạt trong tool
             </button>
-            {(flowCount > 0 || runningCount > 0) && (
-              <button
-                className="btn-danger btn-sm"
-                onClick={() => {
-                  closeAllFlows()
-                  if (runningCount) void window.api.chrome.closeAll()
-                }}
-              >
+            {flowCount > 0 && (
+              <button className="btn-danger btn-sm" onClick={closeAllFlows}>
                 <Power size={14} /> Đóng tất cả
               </button>
             )}
@@ -445,7 +393,6 @@ export default function ChromeFlow() {
               <AnimatePresence>
                 {profiles.map((p) => {
                   const inTool = !!flows[p.id]
-                  const extOpen = !!running[p.id]
                   const isSel = selected.has(p.id)
                   return (
                     <motion.div
@@ -463,14 +410,9 @@ export default function ChromeFlow() {
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
                             <h3 className="font-bold text-ink truncate">{p.name}</h3>
-                            <span className={cx('chip shrink-0', inTool ? 'bg-ok/15 text-ok' : extOpen ? 'bg-sky-500/15 text-sky-400' : 'bg-base-soft text-ink-muted')}>
-                              <span
-                                className={cx(
-                                  'w-1.5 h-1.5 rounded-full',
-                                  inTool ? 'bg-ok animate-pulse' : extOpen ? 'bg-sky-400 animate-pulse' : 'bg-ink-muted',
-                                )}
-                              />
-                              {inTool ? 'Đang mở trong tool' : extOpen ? 'Đang mở Chrome ngoài' : 'Đã đóng'}
+                            <span className={cx('chip shrink-0', inTool ? 'bg-ok/15 text-ok' : 'bg-base-soft text-ink-muted')}>
+                              <span className={cx('w-1.5 h-1.5 rounded-full', inTool ? 'bg-ok animate-pulse' : 'bg-ink-muted')} />
+                              {inTool ? 'Đang mở trong tool' : 'Đã đóng'}
                             </span>
                           </div>
                           <div className="mt-1 flex items-center gap-1.5 text-xs text-ink-muted truncate">
@@ -494,16 +436,6 @@ export default function ChromeFlow() {
                             <Power size={14} />
                           </button>
                         )}
-                        {isAdmin && (
-                          <button
-                            className="btn-ghost btn-sm"
-                            title={chromePath ? 'Mở bằng cửa sổ Chrome riêng (tuỳ chọn)' : 'Chưa tìm thấy Chrome trên máy'}
-                            onClick={() => openOne(p)}
-                            disabled={locked || !chromePath}
-                          >
-                            <Chrome size={14} />
-                          </button>
-                        )}
                         <button
                           className="btn-ghost btn-sm"
                           title="Sửa / Đổi tên"
@@ -522,30 +454,6 @@ export default function ChromeFlow() {
                   )
                 })}
               </AnimatePresence>
-            </div>
-          )}
-
-          {/* Chrome ngoài: tuỳ chọn phụ (chỉ Admin) */}
-          {isAdmin && (
-            <div className="card p-4 flex items-center gap-4">
-              <div className="w-10 h-10 rounded-xl bg-base border border-line grid place-items-center">
-                <Chrome size={18} className="text-ink-muted" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-xs text-ink-muted">
-                  Tuỳ chọn: mở profile bằng cửa sổ Chrome riêng (nút <Chrome size={11} className="inline -mt-0.5" /> trên mỗi profile).
-                  Phiên đăng nhập của Chrome ngoài tách biệt với phiên trong tool.
-                </div>
-                <div className={cx('font-mono text-[11px] truncate', chromePath ? 'text-ink-body' : 'text-ink-muted')}>
-                  {chromePath ?? 'Chưa tìm thấy chrome.exe'}
-                </div>
-              </div>
-              <button className="btn-ghost btn-sm" onClick={detect}>
-                <ScanSearch size={14} /> Tự dò
-              </button>
-              <button className="btn-ghost btn-sm" onClick={pickChrome}>
-                <FolderOpen size={14} /> Chọn thủ công
-              </button>
             </div>
           )}
         </div>
