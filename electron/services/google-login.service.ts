@@ -24,9 +24,11 @@ const MAX_DURATION_MS = 120_000
 const MAX_WAIT_TICKS = 25
 /** Chờ tối đa chừng này kể từ lúc mở khung để danh sách tài khoản Google (online) kịp đồng bộ về */
 const ACCOUNTS_GRACE_MS = 8000
-const MAX_STEPS: Record<string, number> = { email: 4, password: 4, totp: 4, chooser: 3, consent: 6 }
+const MAX_STEPS: Record<string, number> = { launch: 6, email: 4, password: 4, totp: 4, twofa: 8, chooser: 3, consent: 6 }
+/** Chờ tối đa chừng này nhịp không thấy nút đăng nhập / form Google trên trang Flow => coi như đã có phiên đăng nhập */
+const MAX_IDLE_TICKS = 6
 
-type LoginStep = 'email' | 'password' | 'totp' | 'chooser' | 'consent' | 'blocked' | 'wait'
+type LoginStep = 'launch' | 'email' | 'password' | 'totp' | 'twofa' | 'chooser' | 'consent' | 'blocked' | 'wait'
 
 interface ScriptResult {
   step: LoginStep
@@ -50,6 +52,35 @@ interface Job {
 }
 
 type Listener = (s: FlowLoginState) => void
+
+/**
+ * Script chạy trên trang Google Flow chưa đăng nhập (flow.google.com/about):
+ * bấm nút "Tạo bằng Google Flow" (hoặc liên kết đăng nhập tài khoản Google) để chuyển sang trang đăng nhập.
+ */
+function buildLaunchScript(): string {
+  return `(() => {
+  const visible = (el) => {
+    if (!el || !el.isConnected) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4) return false;
+    const s = getComputedStyle(el);
+    return s.display !== 'none' && s.visibility !== 'hidden' && Number(s.opacity) > 0.05;
+  };
+  const textOf = (el) => ((el && (el.innerText || el.textContent || el.getAttribute?.('aria-label') || '')) || '').replace(/\\s+/g, ' ').trim();
+  const els = Array.from(document.querySelectorAll('button, a, [role="button"]')).filter(visible);
+  const re = /^(tạo bằng google flow|create with google flow|dùng thử google flow|try google flow|try flow)$/i;
+  const cta = els.find((el) => !el.disabled && re.test(textOf(el)));
+  if (cta) {
+    try { cta.scrollIntoView({ block: 'center' }); } catch {}
+    try { cta.click(); return { clicked: true, how: 'cta', text: textOf(cta).slice(0, 80) }; } catch {}
+  }
+  const signin = els.find((el) => /^https:\\/\\/accounts\\.google\\.com\\/(ServiceLogin|v3\\/signin)/i.test(el.getAttribute('href') || ''));
+  if (signin) {
+    try { signin.click(); return { clicked: true, how: 'signin-link' }; } catch {}
+  }
+  return { clicked: false, href: location.href };
+})()`
+}
 
 /** Script chạy trong trang Google: nhận diện bước đăng nhập hiện tại, điền và bấm nút */
 function buildLoginScript(email: string, password: string, totp: string): string {
@@ -121,6 +152,9 @@ function buildLoginScript(email: string, password: string, totp: string): string
   if (/trình duyệt này hoặc ứng dụng này có thể không an toàn|this browser or app may not be secure|không thể đăng nhập vào tài khoản|couldn.t sign you in/i.test(body)) {
     return blocked('Google từ chối đăng nhập tự động. Hãy đăng nhập thủ công trong khung Flow.');
   }
+  if (/\\/signin\\/rejected/i.test(pathQuery) || /không tìm thấy tài khoản google|couldn.t find your google account|không thể đăng nhập cho bạn/i.test(body)) {
+    return blocked('Google từ chối đăng nhập (sai email/mật khẩu hoặc tài khoản bị hạn chế). Kiểm tra lại tài khoản Google đã lưu.');
+  }
   if (/sai mật khẩu|mật khẩu[^.]{0,40}không đúng|không đúng[^.]{0,20}mật khẩu|wrong password|incorrect password/i.test(body)) {
     return blocked('Sai mật khẩu Google. Kiểm tra lại tài khoản đã lưu.');
   }
@@ -150,6 +184,28 @@ function buildLoginScript(email: string, password: string, totp: string): string
       if (totpEl.value !== P.totp) setVal(totpEl, P.totp);
       const submitted = next('totpNext');
       return { step: 'totp', submitted };
+    }
+    // 3b) Xác minh 2 bước: nếu Google đang mặc định phương thức khác (ví dụ Google prompt trên điện thoại)
+    // thì chọn "Thử cách khác" → "Ứng dụng xác thực" để nhập mã TOTP đã lưu
+    const twoFa =
+      /\/challenge\/(iap|totp|sk|sms|az|selection|ipp)/i.test(pathQuery) ||
+      /xác minh 2 bước|xác minh 2 lớp|2-step verification|verify it.s you/i.test(body);
+    if (twoFa) {
+      if (!P.totp) return blocked('Tài khoản Google yêu cầu xác thực 2 lớp nhưng chưa cấu hình khóa TOTP (Base32).');
+      const clickable = Array.from(document.querySelectorAll('[role="link"], [role="button"], [role="radio"], a, button, li')).filter(
+        (el) => visible(el) && !el.disabled);
+      const totpChoice = clickable
+        .filter((el) => /(ứng dụng xác thực|google authenticator|authenticator)/i.test(textOf(el)))
+        .sort((a, b) => textOf(a).length - textOf(b).length)[0];
+      if (totpChoice && !/thử cách khác|try another way/i.test(textOf(totpChoice))) {
+        press(totpChoice);
+        return { step: 'twofa', submitted: true };
+      }
+      const other = clickable.find((el) => /^(thử cách khác|thử phương thức khác|try another way|try a different way|more options)$/i.test(textOf(el)));
+      if (other) {
+        press(other);
+        return { step: 'twofa', submitted: true };
+      }
     }
     // 4) Màn hình chọn tài khoản
     if (/AccountChooser|accountchooser/i.test(pathQuery) || pickAny(['[data-identifier]', '[data-email]', '[data-gaia-id]'])) {
@@ -294,9 +350,48 @@ class GoogleLoginService {
       return
     }
     if (host !== 'accounts.google.com') {
-      // Đã rời trang đăng nhập Google => vừa đăng nhập xong, hoặc profile vốn đã có phiên đăng nhập sẵn
-      if (job.actions > 0) this.finish(job, 'success', 'Đã đăng nhập Google.')
-      else this.finish(job, 'skipped', '')
+      // Đã điền form Google xong và rời trang đăng nhập => vừa đăng nhập thành công
+      if (job.actions > 0) {
+        this.finish(job, 'success', 'Đã đăng nhập Google.')
+        return
+      }
+      // Chưa đăng nhập: Flow mở trang giới thiệu flow.google.com/about chứ không tự chuyển sang Google Login.
+      // Bấm nút "Tạo bằng Google Flow" để Google chuyển sang trang đăng nhập (accounts.google.com).
+      if (!/(^|\.)(flow\.google\.com|labs\.google)$/.test(host)) {
+        this.finish(job, 'skipped', '')
+        return
+      }
+      if (!job.account) {
+        job.account = pickRandomGoogleAccount(lic().googleAccountsForLogin())
+        if (!job.account) {
+          // Có thể bản online chưa kịp đồng bộ danh sách: chờ thêm một chút; quá hạn coi như chưa cấu hình
+          if (now - job.startedAt < ACCOUNTS_GRACE_MS) return
+          this.finish(job, 'skipped', '')
+          return
+        }
+      }
+      job.busy = true
+      try {
+        const res = (await wc.executeJavaScript(buildLaunchScript(), true)) as { clicked?: boolean } | null
+        if (job.done) return
+        if (res?.clicked) {
+          job.attempts.launch = (job.attempts.launch ?? 0) + 1
+          job.attempts._idle = 0
+          job.cooldownUntil = Date.now() + ACTION_COOLDOWN_MS
+          if (job.attempts.launch > (MAX_STEPS.launch ?? 6)) {
+            this.finish(job, 'error', 'Không mở được trang đăng nhập Google từ trang Flow. Hãy thử đăng nhập thủ công.')
+          }
+        } else {
+          // Không có nút đăng nhập / không phải trang giới thiệu => nhiều khả năng profile đã có phiên Google sẵn
+          job.attempts._idle = (job.attempts._idle ?? 0) + 1
+          job.cooldownUntil = Date.now() + 1200
+          if (job.attempts._idle > MAX_IDLE_TICKS) this.finish(job, 'skipped', '')
+        }
+      } catch {
+        /* Trang đang chuyển hướng hoặc chưa sẵn sàng: thử lại ở nhịp sau */
+      } finally {
+        job.busy = false
+      }
       return
     }
     if (!job.account) {
@@ -355,7 +450,9 @@ class GoogleLoginService {
               ? 'nhập mật khẩu'
               : step === 'totp'
                 ? 'xác thực 2 lớp (TOTP)'
-                : 'xác nhận'
+                : step === 'twofa'
+                  ? 'chọn phương thức xác thực 2 lớp'
+                  : 'xác nhận'
         this.finish(job, 'error', `Không vượt qua được bước ${label} của Google. Hãy đăng nhập thủ công trong khung Flow.`)
       }
     } catch {
