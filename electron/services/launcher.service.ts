@@ -1,8 +1,9 @@
 /**
  * Quản lý & khởi chạy tool .exe bên thứ ba.
+ * Ghi lại PID các tool đang chạy xuống đĩa để sau khi mở lại Studio vẫn theo dõi / tắt được.
  */
 import { app } from 'electron'
-import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -35,14 +36,130 @@ export function killTree(pid: number): Promise<void> {
   })
 }
 
+/** Kiểm tra tiến trình còn sống (Windows: đối chiếu thêm tên file .exe để tránh nhầm PID bị tái sử dụng) */
+function isProcessAlive(pid: number, exePath: string): boolean {
+  try {
+    if (process.platform === 'win32') {
+      const out = execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], {
+        windowsHide: true,
+        encoding: 'utf8',
+        timeout: 5000,
+      })
+      const line = out
+        .split(/\r?\n/)
+        .map((x) => x.trim())
+        .find((x) => x.startsWith('"'))
+      const m = line?.match(/^"([^"]+)","(\d+)"/)
+      if (!m || Number(m[2]) !== pid) return false
+      const expect = /\.(bat|cmd)$/i.test(exePath) ? 'cmd.exe' : path.basename(exePath).toLowerCase()
+      return !expect || m[1].toLowerCase() === expect
+    }
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+interface RunEntry {
+  pid: number
+  child: ChildProcess | null
+  exePath: string
+  name: string
+  startedAt: number
+}
+
+interface PersistedEntry {
+  id: string
+  pid: number
+  exePath: string
+  name: string
+  startedAt: number
+}
+
 type StatusListener = (id: string, pid: number | null) => void
 
 class LauncherService {
-  private procs = new Map<string, ChildProcess>()
+  private procs = new Map<string, RunEntry>()
   private listener: StatusListener = () => undefined
+  private restoreTimer: NodeJS.Timeout | null = null
 
   onStatus(fn: StatusListener): void {
     this.listener = fn
+  }
+
+  private stateFile(): string {
+    return path.join(app.getPath('userData'), 'data', 'running-tools.json')
+  }
+
+  private save(): void {
+    try {
+      const file = this.stateFile()
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      const rows: PersistedEntry[] = [...this.procs.entries()].map(([id, e]) => ({
+        id,
+        pid: e.pid,
+        exePath: e.exePath,
+        name: e.name,
+        startedAt: e.startedAt,
+      }))
+      fs.writeFileSync(file, JSON.stringify(rows), 'utf8')
+    } catch {
+      /* không ghi được cũng không chặn việc chạy tool */
+    }
+  }
+
+  /** Nạp lại các tool còn chạy từ lần mở Studio trước (PID còn sống & đúng file .exe) */
+  restore(): void {
+    let rows: unknown
+    try {
+      rows = JSON.parse(fs.readFileSync(this.stateFile(), 'utf8'))
+    } catch {
+      return
+    }
+    if (!Array.isArray(rows)) return
+    let changed = false
+    let restored = 0
+    for (const raw of rows as Partial<PersistedEntry>[]) {
+      const id = typeof raw?.id === 'string' ? raw.id : ''
+      const pid = Number(raw?.pid)
+      const exePath = typeof raw?.exePath === 'string' ? raw.exePath : ''
+      const name = typeof raw?.name === 'string' && raw.name ? raw.name : id
+      if (!id || !Number.isInteger(pid) || pid <= 0 || this.procs.has(id)) {
+        changed = true
+        continue
+      }
+      if (!isProcessAlive(pid, exePath)) {
+        changed = true
+        continue
+      }
+      this.procs.set(id, { pid, child: null, exePath, name, startedAt: Number(raw.startedAt) || Date.now() })
+      this.listener(id, pid)
+      restored += 1
+    }
+    if (changed) this.save()
+    if (restored > 0) this.watchRestored()
+  }
+
+  /** Theo dõi định kỳ các tiến trình nạp lại sau khi mở lại Studio (không có sự kiện 'exit') */
+  private watchRestored(): void {
+    if (this.restoreTimer) return
+    this.restoreTimer = setInterval(() => {
+      let childless = 0
+      for (const [id, e] of [...this.procs.entries()]) {
+        if (e.child) continue
+        childless += 1
+        if (isProcessAlive(e.pid, e.exePath)) continue
+        this.procs.delete(id)
+        this.save()
+        this.listener(id, null)
+      }
+      if (childless === 0 && this.restoreTimer) {
+        clearInterval(this.restoreTimer)
+        this.restoreTimer = null
+      }
+    }, 5000)
+    this.restoreTimer.unref?.()
   }
 
   list(): ToolItem[] {
@@ -51,8 +168,14 @@ class LauncherService {
 
   running(): Record<string, number> {
     const r: Record<string, number> = {}
-    for (const [id, p] of this.procs) if (p.pid) r[id] = p.pid
+    for (const [id, e] of this.procs) r[id] = e.pid
     return r
+  }
+
+  /** Thông tin tiến trình đang chạy (dùng để nhúng lại vào Studio) */
+  detail(id: string): { name: string; pid: number; exePath: string } | null {
+    const e = this.procs.get(id)
+    return e ? { name: e.name, pid: e.pid, exePath: e.exePath } : null
   }
 
   private validate(input: ToolInput): string | null {
@@ -149,22 +272,29 @@ class LauncherService {
     if (!child.pid) {
       return { ok: false, code: 'SYSTEM', error: 'Không khởi chạy được tool (có thể bị chặn bởi Windows/Antivirus).' }
     }
+    const entry: RunEntry = { pid: child.pid, child, exePath, name, startedAt: Date.now() }
     child.on('error', () => undefined)
-    this.procs.set(id, child)
-    this.listener(id, child.pid)
+    this.procs.set(id, entry)
+    this.save()
+    this.listener(id, entry.pid)
     child.on('exit', () => {
+      if (this.procs.get(id) !== entry) return
       this.procs.delete(id)
+      this.save()
       this.listener(id, null)
     })
-    db.log('tool', `Khởi chạy "${name}"`)
-    return { ok: true, data: child.pid }
+    db.log('tool', `Khởi chạy "${name}" (PID ${entry.pid})`)
+    return { ok: true, data: entry.pid }
   }
 
   async stop(id: string): Promise<Result<true>> {
-    const p = this.procs.get(id)
-    if (p?.pid) await killTree(p.pid)
-    this.procs.delete(id)
-    this.listener(id, null)
+    const e = this.procs.get(id)
+    if (e) {
+      this.procs.delete(id)
+      this.save()
+      this.listener(id, null)
+      await killTree(e.pid)
+    }
     return { ok: true, data: true }
   }
 

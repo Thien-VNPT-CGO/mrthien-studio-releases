@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { CloudDownload, Crown, KeyRound, Loader2, Lock, Play, Power, RefreshCw } from 'lucide-react'
+import { CloudDownload, Crown, KeyRound, Loader2, Lock, MonitorPlay, Play, Power, RefreshCw } from 'lucide-react'
 import type { CatalogToolState } from '../../shared/types'
 import { cx } from '../lib/format'
 import { formatSize } from './CatalogAdmin'
@@ -9,13 +9,16 @@ interface Props {
   tool: CatalogToolState
   expired: boolean
   busy: boolean
+  /** Tool đang được nhúng trong Studio */
+  embedded?: boolean
+  onAttach?: () => void
   onLaunch: () => void
   onStop: () => void
   onUpgrade: () => void
   onShowKey: () => void
 }
 
-export default function CatalogCard({ tool, expired, busy, onLaunch, onStop, onUpgrade, onShowKey }: Props) {
+export default function CatalogCard({ tool, expired, busy, embedded, onAttach, onLaunch, onStop, onUpgrade, onShowKey }: Props) {
   const planLocked = tool.status === 'locked'
   const downloading = tool.status === 'downloading'
   const badge = tool.running
@@ -85,9 +88,25 @@ export default function CatalogCard({ tool, expired, busy, onLaunch, onStop, onU
 
       <div className="mt-4 flex gap-2">
         {tool.running ? (
-          <button className="btn-danger flex-1" onClick={onStop} disabled={busy}>
-            <Power size={16} /> Tắt tiến trình
-          </button>
+          <>
+            {!embedded && onAttach && (
+              <button
+                className="btn-ghost flex-1 border-brand/40 text-brand"
+                onClick={onAttach}
+                disabled={busy}
+                title="Đưa cửa sổ tool đang chạy vào Studio"
+              >
+                <MonitorPlay size={16} /> Vào Studio
+              </button>
+            )}
+            <button
+              className={cx('btn-danger', embedded || !onAttach ? 'flex-1' : 'shrink-0')}
+              onClick={onStop}
+              disabled={busy}
+            >
+              <Power size={16} /> {embedded || !onAttach ? 'Tắt tiến trình' : 'Tắt'}
+            </button>
+          </>
         ) : planLocked ? (
           <button className="btn-ghost flex-1 border-brand/40 text-brand" onClick={onUpgrade}>
             <Crown size={16} /> Nâng cấp để dùng

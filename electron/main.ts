@@ -2,7 +2,7 @@
  * Entry point Electron: tạo cửa sổ, đăng ký IPC, kiểm tra quyền ở phía main.
  * Mọi kiểm tra license/lượt dùng đều nằm ở main process => renderer không thể vượt qua.
  */
-import { app, BrowserWindow, clipboard, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, shell, Tray, type IpcMainInvokeEvent } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import type {
@@ -14,6 +14,7 @@ import type {
   ChromeProfileInput,
   DialogFilter,
   EmbedLayoutRect,
+  ToolEmbedState,
   ErrorCode,
   FlowLayoutRect,
   FlowNavAction,
@@ -44,12 +45,79 @@ const RENDERER_DIST = path.join(process.env.APP_ROOT, 'dist')
 if (process.env.MRTHIEN_DATA_DIR) app.setPath('userData', path.resolve(process.env.MRTHIEN_DATA_DIR))
 
 let win: BrowserWindow | null = null
+let tray: Tray | null = null
+let isQuitting = false
+let trayHintShown = false
 
 function iconPath(): string | undefined {
   const p = app.isPackaged
     ? path.join(process.resourcesPath, 'icon.png')
     : path.join(process.env.APP_ROOT!, 'build', 'icon.png')
   return fs.existsSync(p) ? p : undefined
+}
+
+function showMainWindow(): void {
+  if (!win || win.isDestroyed()) {
+    createWindow()
+    return
+  }
+  if (!win.isVisible()) win.show()
+  if (win.isMinimized()) win.restore()
+  win.focus()
+}
+
+/** Ẩn cửa sổ xuống khay hệ thống; tool đang nhúng vẫn tiếp tục chạy ngầm */
+function hideToTray(): void {
+  if (!win || win.isDestroyed() || !tray) return
+  win.hide()
+  if (!trayHintShown) {
+    trayHintShown = true
+    try {
+      tray.displayBalloon({
+        iconType: 'info',
+        title: 'Studio vẫn chạy nền',
+        content: 'Tool đang chạy tiếp trong khay hệ thống. Bấm đúp biểu tượng khay để mở lại Studio.',
+      })
+    } catch {
+      /* bỏ qua */
+    }
+  }
+}
+
+function quitApp(): void {
+  isQuitting = true
+  app.quit()
+}
+
+async function createTray(): Promise<void> {
+  if (tray) return
+  try {
+    const p = iconPath()
+    let img = p ? nativeImage.createFromPath(p) : nativeImage.createEmpty()
+    if (img.isEmpty()) {
+      try {
+        img = await app.getFileIcon(process.execPath, { size: 'small' })
+      } catch {
+        /* bỏ qua */
+      }
+    }
+    if (img.isEmpty()) return
+    tray = new Tray(img.resize({ width: 16, height: 16 }))
+    tray.setToolTip('Mr.Thiên - Studio Đa Ngành AI')
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: 'Mở Studio', click: () => showMainWindow() },
+        { label: 'Ẩn xuống khay', click: () => hideToTray() },
+        { type: 'separator' },
+        { label: 'Thoát hẳn Studio (tool vẫn chạy)', click: () => quitApp() },
+      ]),
+    )
+    tray.on('click', () => showMainWindow())
+    tray.on('double-click', () => showMainWindow())
+  } catch (e) {
+    tray = null
+    console.error('[tray] Không tạo được biểu tượng khay:', (e as Error).message)
+  }
 }
 
 function send(channel: string, ...args: unknown[]): void {
@@ -112,7 +180,14 @@ async function canManageTools(): Promise<Result<SessionInfo>> {
 
 function registerIpc(): void {
   // ---------- Cửa sổ & tiện ích ----------
-  handle('win:minimize', () => ok(win?.minimize()))
+  handle('win:minimize', () => {
+    if (tray) {
+      hideToTray()
+      return ok(undefined)
+    }
+    win?.minimize()
+    return ok(undefined)
+  })
   handle('win:toggleMaximize', () => {
     if (win?.isMaximized()) win.unmaximize()
     else win?.maximize()
@@ -272,6 +347,14 @@ function registerIpc(): void {
 
   // ---------- Nhúng cửa sổ tool vào Studio ----------
   handle('embed:list', () => ok(embedTools.list()))
+  handle('embed:attach', (id: string) => {
+    const sid = String(id)
+    const info = launcher.detail(sid)
+    if (!info) return fail<ToolEmbedState>('NOT_FOUND', 'Tool không còn chạy để đưa vào Studio.')
+    embedTools.begin({ id: sid, name: info.name, pid: info.pid, exePath: info.exePath })
+    const st = embedTools.list().find((x) => x.id === sid)
+    return st ? ok(st) : fail<ToolEmbedState>('SYSTEM', 'Không mở được khung nhúng tool.')
+  })
   handle('embed:detach', (id: string) => {
     embedTools.detach(String(id))
     return ok(true)
@@ -551,8 +634,16 @@ function createWindow(): void {
   win.once('ready-to-show', () => win?.show())
   win.on('maximize', () => send('win:maximized', true))
   win.on('unmaximize', () => send('win:maximized', false))
-  // Tách các cửa sổ tool đang nhúng trước khi hủy cửa sổ cha (nếu không Windows sẽ hủy chúng theo)
-  win.on('close', () => embedTools.detachAll())
+  // Đóng cửa sổ (X) => ẩn xuống khay, Studio + tool đang chạy tiếp tục chạy nền
+  win.on('close', (e) => {
+    if (!isQuitting && tray) {
+      e.preventDefault()
+      hideToTray()
+      return
+    }
+    // Tách các cửa sổ tool đang nhúng trước khi hủy cửa sổ cha (nếu không Windows sẽ hủy chúng theo)
+    embedTools.detachAll()
+  })
   // Không cho trang điều hướng hay mở cửa sổ lạ
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https:\/\//i.test(url)) void shell.openExternal(url)
@@ -571,10 +662,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', () => {
-    if (win) {
-      if (win.isMinimized()) win.restore()
-      win.focus()
-    }
+    showMainWindow()
   })
 
   app.whenReady().then(async () => {
@@ -591,6 +679,7 @@ if (!app.requestSingleInstanceLock()) {
     registerIpc()
     db.log('system', `Khởi động ứng dụng (bản quyền ${backend.mode === 'online' ? 'ONLINE' : 'OFFLINE'})`)
     createWindow()
+    await createTray()
     updater.init((st) => send('update:changed', st))
     catalog.setProgressListener((p) => send('catalog:progress', p))
     flowViews.attach(
@@ -604,16 +693,23 @@ if (!app.requestSingleInstanceLock()) {
       (st) => send('embed:state', st),
       (id) => send('embed:closed', id),
     )
+    // Nạp lại các tool .exe còn chạy từ lần mở Studio trước
+    launcher.restore()
     scheduleTimers()
     if (backend.mode === 'online') void backend.refresh().then(broadcastSession)
   })
 
   app.on('window-all-closed', () => {
     db.flush()
-    app.quit()
+    if (isQuitting || !tray) app.quit()
   })
   app.on('before-quit', () => {
+    isQuitting = true
     embedTools.detachAll()
     db.flush()
+  })
+  app.on('will-quit', () => {
+    tray?.destroy()
+    tray = null
   })
 }

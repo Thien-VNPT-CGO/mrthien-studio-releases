@@ -120,6 +120,18 @@ export default function ToolHub() {
     [setEmbedded],
   )
 
+  /** Đưa cửa sổ của tool đang chạy (kể cả từ lần mở Studio trước) vào Studio */
+  const attach = async (id: string, name: string) => {
+    const r = await window.api.embed.attach(id)
+    if (!r.ok) {
+      toast('error', r.error)
+      return
+    }
+    setEmbedded(r.data)
+    void syncEmbedded(id)
+    toast('info', `Đang đưa "${name}" vào Studio...`)
+  }
+
   const launchCatalog = async (t: CatalogToolState) => {
     if (embedded) {
       await window.api.embed.detach(embedded.id)
@@ -304,6 +316,8 @@ export default function ToolHub() {
                     tool={t}
                     expired={locked}
                     busy={busyId === t.id}
+                    embedded={embedded?.id === `cat:${t.id}`}
+                    onAttach={() => void attach(`cat:${t.id}`, t.name)}
                     onLaunch={() => launchCatalog(t)}
                     onStop={() => stopCatalog(t)}
                     onUpgrade={showRenew}
@@ -350,6 +364,8 @@ export default function ToolHub() {
                   locked={locked}
                   canManage={canManage}
                   busy={busyId === t.id}
+                  embedded={embedded?.id === t.id}
+                  onAttach={() => void attach(t.id, t.name)}
                   onLaunch={() => launch(t)}
                   onStop={() => stop(t)}
                   onEdit={() => {

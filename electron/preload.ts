@@ -113,6 +113,8 @@ const api = {
   embed: {
     /** Gửi vị trí vùng hiển thị tool nhúng (gọi liên tục khi giao diện đổi kích thước) */
     layout: (rects: EmbedLayoutRect[]) => ipcRenderer.send('embed:layout', rects),
+    /** Đưa cửa sổ của tool đang chạy (kể cả chạy từ lần mở Studio trước) vào Studio */
+    attach: (id: string) => call<ToolEmbedState>('embed:attach', id),
     detach: (id: string) => call<boolean>('embed:detach', id),
     stop: (id: string) => call<boolean>('embed:stop', id),
     list: () => call<ToolEmbedState[]>('embed:list'),

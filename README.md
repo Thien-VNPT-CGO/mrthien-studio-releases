@@ -2,7 +2,7 @@
 
 Ứng dụng desktop Windows (Electron + React + TypeScript + Vite + Tailwind) gồm:
 
-- **Kho Tool AI**: tích hợp & khởi chạy file `.exe/.bat/.cmd`, tự trích icon, trạng thái Đang chạy / Sẵn sàng, tắt tiến trình.
+- **Kho Tool AI**: tích hợp & khởi chạy file `.exe/.bat/.cmd`, tự trích icon, trạng thái Đang chạy / Sẵn sàng, tắt tiến trình; chạy nhúng trong Studio hoặc cửa sổ riêng; **thu nhỏ/đóng xuống khay hệ thống vẫn chạy nền**, mở lại Studio vẫn theo dõi / dùng tiếp / tắt được tool đang chạy.
 - **Multi-Chrome Google Flow**: mỗi profile là một thư mục `--user-data-dir` riêng (cookie/session độc lập), mở từng profile hoặc hàng loạt có delay, xếp cửa sổ dạng lưới, mở tab mới, đổi tên, xóa. Khung Flow nhúng **ẩn thanh địa chỉ/link với tài khoản khách** (chỉ Admin thấy URL) để tránh lộ link công cụ.
 - **Tài khoản Google tự động đăng nhập Flow** (Admin → *Tài khoản Google*): lưu danh sách tài khoản Google (kèm khóa TOTP nếu bật 2FA), bật/tắt từng tài khoản. Khi khách mở một profile Flow **chưa đăng nhập Google**, app chọn **ngẫu nhiên** một tài khoản đang bật rồi tự điền email → mật khẩu → mã 2FA trên trang đăng nhập Google, có thanh trạng thái ngay trên khung Flow. Chế độ online đồng bộ danh sách từ server (`adm_google_accounts_*` / `lic_google_accounts`).
 - **Gói cước & lượt dùng**: 6 gói (Trải nghiệm → Vĩnh viễn), lượt dùng tự reset lúc 00:00, tự khóa khi hết hạn và hiện bảng giá, nhập mã mới thì **cộng dồn** hạn dùng.
@@ -201,6 +201,13 @@ Dùng cho tool của bên thứ ba mà mỗi máy cần một key. Bạn mua đ�
 5. Kho hết key thì khách nhận thông báo "tạm hết key" và **không bị trừ lượt**. Admin thấy số key trống ngay trên danh sách.
 6. Khách gia hạn bằng mã mới thì giữ nguyên key cũ. Khách hết hạn hoặc bị khóa được đánh dấu đỏ; bấm **Thu hồi** để đưa key về kho. Nếu key của nhà cung cấp bị khóa theo máy, nhớ reset key đó bên nhà cung cấp trước khi cấp cho người khác.
 
+### Chạy nền & khay hệ thống (tool .exe)
+
+- **Thu nhỏ / đóng cửa sổ Studio** (nút thu nhỏ hoặc nút X): Studio ẩn xuống **khay hệ thống** (góc phải thanh taskbar), không thoát hẳn. Tool đang chạy (kể cả tool đang nhúng trong Studio) **tiếp tục chạy nền**; bấm đúp biểu tượng khay hoặc chuột phải → **Mở Studio** để hiện lại.
+- **Chuột phải biểu tượng khay → Thoát hẳn Studio (tool vẫn chạy)**: Studio thoát hẳn, các tool đang nhúng được tách ra cửa sổ riêng và **tool vẫn tiếp tục chạy**. Lần sau mở lại Studio, app đọc `running-tools.json` kiểm tra PID + tên file `.exe` còn sống, hiện lại trạng thái **Đang chạy** để bạn có thể bấm **Vào Studio** (nhúng lại cửa sổ tool vào Studio) hoặc **Tắt** tiến trình. Tool tự thoát ở ngoài thì Studio tự cập nhật trạng thái (kiểm tra mỗi 5 giây).
+- Chuyển sang trang khác trong Studio (Google Flow, Gói cước, Admin…): cửa sổ tool nhúng được ẩn đi nhưng tiến trình vẫn chạy nền; quay lại **Kho Tool AI** để dùng tiếp.
+- Lưu ý: mỗi lúc chỉ nhúng **1 tool** trong Studio; chạy tool khác thì tool cũ tự tách ra cửa sổ riêng (vẫn chạy). Tool `.exe` là ứng dụng giao diện nên không có chế độ chạy ẩn hoàn toàn không cửa sổ. Nếu mất biểu tượng khay (hiếm), mở lại app lần nữa để hiện cửa sổ Studio.
+
 ## 6e. Xác thực 2 lớp (2FA) cho Admin
 
 Áp dụng cho **cả offline và online** (tab *Đăng nhập Admin*):
@@ -234,6 +241,7 @@ Dùng cho tool của bên thứ ba mà mỗi máy cần một key. Bạn mua đ�
 `%APPDATA%\mr-thien-studio-ai\data\`
 
 - `studio.db` — dữ liệu (tool, profile, license, key, nhật ký), **mã hóa AES-256-GCM**. Nếu file bị sửa tay, app sẽ đổi tên nó thành `.corrupt-*` và khởi tạo lại.
+- `running-tools.json` — danh sách PID tool `.exe` đang chạy (để theo dõi/tắt/nhúng lại sau khi mở lại Studio).
 - `chrome_profiles\{id}\` — dữ liệu Chrome riêng của từng profile.
 
 ## 8. Cấu trúc dự án
@@ -253,7 +261,7 @@ electron/
     google-login.service.ts    # Tự động điền đăng nhập Google cho khung Flow nhúng
     server-config.ts       # Đọc cấu hình server + nguồn cập nhật
     updater.service.ts     # Tự cập nhật (electron-updater), bắt buộc cập nhật
-    launcher.service.ts    # Chạy / dừng tool .exe (taskkill /T)
+    launcher.service.ts    # Chạy / dừng tool .exe (taskkill /T), lưu PID để theo dõi sau khi mở lại Studio
     catalog.service.ts     # Kho tool tập trung: đẩy lên GitHub, tải + kiểm tra SHA-256, giải nén
     flow-view.service.ts   # Google Flow nhúng trong app (WebContentsView)
     chrome.service.ts      # Multi-profile Chrome, mở hàng loạt, xếp lưới

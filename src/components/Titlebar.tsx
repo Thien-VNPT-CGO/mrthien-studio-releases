@@ -12,7 +12,11 @@ export default function Titlebar() {
         Mr.Thiên <span className="text-brand">—</span> Studio Đa Ngành AI
       </span>
       <div className="no-drag ml-auto flex h-full">
-        <button onClick={() => window.api.win.minimize()} className="w-12 h-full grid place-items-center text-ink-muted hover:bg-base-soft hover:text-ink">
+        <button
+          onClick={() => window.api.win.minimize()}
+          title="Thu nhỏ xuống khay hệ thống (chạy nền)"
+          className="w-12 h-full grid place-items-center text-ink-muted hover:bg-base-soft hover:text-ink"
+        >
           <Minus size={15} />
         </button>
         <button
@@ -24,7 +28,11 @@ export default function Titlebar() {
         >
           {max ? <Copy size={13} /> : <Square size={12} />}
         </button>
-        <button onClick={() => window.api.win.close()} className="w-12 h-full grid place-items-center text-ink-muted hover:bg-danger hover:text-white">
+        <button
+          onClick={() => window.api.win.close()}
+          title="Ẩn xuống khay hệ thống — chuột phải biểu tượng khay để thoát hẳn"
+          className="w-12 h-full grid place-items-center text-ink-muted hover:bg-danger hover:text-white"
+        >
           <X size={16} />
         </button>
       </div>

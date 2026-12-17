@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { Lock, Pencil, Play, Power, Trash2 } from 'lucide-react'
+import { Lock, MonitorPlay, Pencil, Play, Power, Trash2 } from 'lucide-react'
 import type { ToolItem } from '../../shared/types'
 import { cx, formatDateTime } from '../lib/format'
 
@@ -9,6 +9,9 @@ interface Props {
   locked: boolean
   canManage: boolean
   busy: boolean
+  /** Tool đang được nhúng trong Studio */
+  embedded?: boolean
+  onAttach?: () => void
   onLaunch: () => void
   onStop: () => void
   onEdit: () => void
@@ -22,7 +25,7 @@ export const categoryColor: Record<string, string> = {
   Khác: 'bg-zinc-500/20 text-zinc-300',
 }
 
-export default function ToolCard({ tool, running, locked, canManage, busy, onLaunch, onStop, onEdit, onDelete }: Props) {
+export default function ToolCard({ tool, running, locked, canManage, busy, embedded, onAttach, onLaunch, onStop, onEdit, onDelete }: Props) {
   return (
     <motion.div
       layout
@@ -78,9 +81,25 @@ export default function ToolCard({ tool, running, locked, canManage, busy, onLau
 
       <div className="mt-4 flex gap-2">
         {running ? (
-          <button className="btn-danger flex-1" onClick={onStop} disabled={busy}>
-            <Power size={16} /> Tắt tiến trình
-          </button>
+          <>
+            {!embedded && onAttach && (
+              <button
+                className="btn-ghost flex-1 border-brand/40 text-brand"
+                onClick={onAttach}
+                disabled={busy}
+                title="Đưa cửa sổ tool đang chạy vào Studio"
+              >
+                <MonitorPlay size={16} /> Vào Studio
+              </button>
+            )}
+            <button
+              className={cx('btn-danger', embedded || !onAttach ? 'flex-1' : 'shrink-0')}
+              onClick={onStop}
+              disabled={busy}
+            >
+              <Power size={16} /> {embedded || !onAttach ? 'Tắt tiến trình' : 'Tắt'}
+            </button>
+          </>
         ) : (
           <button className="btn-primary flex-1" onClick={onLaunch} disabled={busy || locked}>
             {locked ? <Lock size={16} /> : <Play size={16} />} {locked ? 'Đã khóa' : 'Khởi chạy'}
