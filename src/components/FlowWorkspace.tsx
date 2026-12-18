@@ -4,6 +4,7 @@ import {
   ArrowRight,
   CheckCircle2,
   Columns2,
+  Fullscreen,
   Home,
   LayoutGrid,
   Loader2,
@@ -20,6 +21,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ChromeProfile, FlowLayoutRect, FlowLoginState, FlowNavAction, FlowViewState } from '../../shared/types'
 import { cx } from '../lib/format'
 import { useOverlayCount } from '../lib/overlay'
+import { useApp } from '../lib/store'
 
 export type FlowLayoutMode = 'tabs' | 'grid'
 
@@ -44,6 +46,7 @@ const gridCols = (n: number) => (n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4)
 
 export default function FlowWorkspace({ profiles, flows, logins, order, active, setActive, mode, setMode, onClose, onCloseAll, empty }: Props) {
   const overlays = useOverlayCount()
+  const { flowFocus, setFlowFocus } = useApp()
   const [maxId, setMaxId] = useState<string | null>(null)
   const areaRef = useRef<HTMLDivElement>(null)
   const name = (id: string) => profiles.find((p) => p.id === id)?.name ?? 'Profile'
@@ -55,6 +58,11 @@ export default function FlowWorkspace({ profiles, flows, logins, order, active, 
   useEffect(() => {
     if (maxId && !flows[maxId]) setMaxId(null)
   }, [flows, maxId])
+
+  // Đóng hết khung thì trả lại giao diện đầy đủ
+  useEffect(() => {
+    if (flowFocus && !visible.length) setFlowFocus(false)
+  }, [flowFocus, visible.length, setFlowFocus])
 
   // Đo vị trí các khung và gửi cho main process đặt WebContentsView đè lên
   useEffect(() => {
@@ -89,8 +97,9 @@ export default function FlowWorkspace({ profiles, flows, logins, order, active, 
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
-      {/* Thanh tab + chế độ xem */}
-      <div className="flex items-center gap-2 px-4 py-2 border-b border-line bg-base-card/60">
+      {/* Thanh tab + chế độ xem (ẩn khi ở chế độ chỉ hiển thị khung Flow) */}
+      {!flowFocus && (
+        <div className="flex items-center gap-2 px-4 py-2 border-b border-line bg-base-card/60">
         <div className="flex p-0.5 rounded-lg bg-base border border-line shrink-0">
           {(
             [
@@ -150,15 +159,23 @@ export default function FlowWorkspace({ profiles, flows, logins, order, active, 
             )
           })}
         </div>
+        <button
+          className="btn-ghost btn-sm shrink-0"
+          onClick={() => setFlowFocus(true)}
+          title="Chỉ hiển thị khung Flow (ẩn thanh bên + thanh trên của app)"
+        >
+          <Fullscreen size={13} /> Toàn màn hình
+        </button>
         <button className="btn-danger btn-sm shrink-0" onClick={onCloseAll} title="Đóng tất cả khung Flow">
           <Power size={13} /> Đóng tất cả
         </button>
       </div>
+      )}
 
       {/* Vùng hiển thị các khung */}
       <div
         ref={areaRef}
-        className="flex-1 min-h-0 grid gap-2 p-2 bg-base"
+        className={cx('flex-1 min-h-0 grid bg-base', !flowFocus && 'gap-2 p-2')}
         style={{
           gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
           gridAutoRows: 'minmax(0, 1fr)',
@@ -171,6 +188,7 @@ export default function FlowWorkspace({ profiles, flows, logins, order, active, 
             name={name(id)}
             st={flows[id]}
             login={logins[id]}
+            focus={flowFocus}
             maximized={maxId === id}
             canMaximize={mode === 'grid' && visible.length > 1}
             onMaximize={() => setMaxId(maxId === id ? null : id)}
@@ -187,6 +205,7 @@ function FlowPane({
   name,
   st,
   login,
+  focus,
   maximized,
   canMaximize,
   onMaximize,
@@ -196,6 +215,8 @@ function FlowPane({
   name: string
   st: FlowViewState
   login?: FlowLoginState
+  /** Chế độ chỉ hiển thị khung Flow: ẩn thanh điều hướng, khung phủ kín */
+  focus: boolean
   maximized: boolean
   canMaximize: boolean
   onMaximize: () => void
@@ -214,8 +235,14 @@ function FlowPane({
   )
 
   return (
-    <div className="flex flex-col min-h-0 min-w-0 rounded-xl border border-line bg-base-card overflow-hidden">
-      <div className="flex items-center gap-1 px-2 h-9 border-b border-line shrink-0">
+    <div
+      className={cx(
+        'flex flex-col min-h-0 min-w-0 bg-base-card overflow-hidden',
+        focus ? 'rounded-none' : 'rounded-xl border border-line',
+      )}
+    >
+      {!focus && (
+        <div className="flex items-center gap-1 px-2 h-9 border-b border-line shrink-0">
         <Btn title="Quay lại" onClick={() => nav('back')} disabled={!st.canGoBack}>
           <ArrowLeft size={14} />
         </Btn>
@@ -257,7 +284,8 @@ function FlowPane({
         <Btn title="Đóng khung" onClick={onClose}>
           <X size={14} />
         </Btn>
-      </div>
+        </div>
+      )}
       {/* Trạng thái tự động đăng nhập Google (nằm trên WebContentsView nên luôn nhìn thấy) */}
       {login && login.state !== 'skipped' && (
         <div

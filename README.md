@@ -236,6 +236,12 @@ Dùng cho tool của bên thứ ba mà mỗi máy cần một key. Bạn mua đ�
 - **Online:** đồng bộ danh sách tự động khi mở Flow (tối đa 1 phút gọi lại 1 lần) và sau khi đăng nhập/kích hoạt; Admin sửa danh sách → lưu ngay trên server qua `adm_google_accounts_set` (`adm_google_accounts_list` để xem). Project Supabase cũ: chạy [server/supabase/005_google_accounts.sql](server/supabase/005_google_accounts.sql).
 - **Offline:** lưu cục bộ trong `studio.db` trên máy Admin; máy khách cài riêng sẽ không có danh sách này.
 
+## 6g. Chế độ chỉ hiển thị khung Flow (Toàn màn hình)
+
+- Trong **Không gian Flow**, bấm nút **Toàn màn hình** trên thanh tab (biểu tượng 4 góc) để app ẩn **thanh bên + thanh trên + thanh tab + thanh điều hướng** — chỉ còn khung Google Flow phủ kín cửa sổ (giống như ảnh khung công cụ).
+- Muốn thoát, bấm **Thoát toàn màn hình** ở thanh tiêu đề trên cùng (cạnh logo). Đóng hết khung Flow cũng tự thoát chế độ này.
+- Chế độ này chỉ ẩn giao diện của app; thanh bên/thanh trên của chính trang Google Flow (nếu có) vẫn do Google hiển thị trong khung.
+
 ## 7. Dữ liệu được lưu ở đâu
 
 `%APPDATA%\mr-thien-studio-ai\data\`

@@ -1,8 +1,8 @@
-import { Copy, Minus, Square, X } from 'lucide-react'
+import { Copy, Minimize2, Minus, Square, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import logo from '../assets/logo.png'
 
-export default function Titlebar() {
+export default function Titlebar({ onExitFocus }: { onExitFocus?: () => void }) {
   const [max, setMax] = useState(false)
   useEffect(() => window.api.win.onMaximized(setMax), [])
   return (
@@ -11,6 +11,15 @@ export default function Titlebar() {
       <span className="ml-2 text-xs font-semibold text-ink-muted tracking-wide">
         Mr.Thiên <span className="text-brand">—</span> Studio Đa Ngành AI
       </span>
+      {onExitFocus && (
+        <button
+          onClick={onExitFocus}
+          title="Thoát chế độ chỉ hiển thị khung Flow"
+          className="no-drag ml-3 flex items-center gap-1.5 rounded-md border border-brand/40 bg-brand/10 px-2 py-1 text-[11px] font-semibold text-brand hover:bg-brand/20"
+        >
+          <Minimize2 size={12} /> Thoát toàn màn hình
+        </button>
+      )}
       <div className="no-drag ml-auto flex h-full">
         <button
           onClick={() => window.api.win.minimize()}

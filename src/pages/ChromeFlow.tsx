@@ -33,7 +33,7 @@ import { cx, formatDateTime } from '../lib/format'
 import { useApp } from '../lib/store'
 
 export default function ChromeFlow() {
-  const { session, settings, showRenew } = useApp()
+  const { session, settings, showRenew, flowFocus } = useApp()
   const toast = useToast()
   const confirm = useConfirm()
   const [profiles, setProfiles] = useState<ChromeProfile[]>([])
@@ -268,10 +268,12 @@ export default function ChromeFlow() {
 
   return (
     <>
-      <Topbar title="Google Flow" subtitle={`${profiles.length} profile · ${flowCount} khung đang mở trong tool`} />
+      {!flowFocus && (
+        <>
+          <Topbar title="Google Flow" subtitle={`${profiles.length} profile · ${flowCount} khung đang mở trong tool`} />
 
-      {/* Chuyển giữa không gian làm việc và quản lý profile */}
-      <div className="flex items-center gap-3 px-8 pt-4 pb-3">
+          {/* Chuyển giữa không gian làm việc và quản lý profile */}
+          <div className="flex items-center gap-3 px-8 pt-4 pb-3">
         <div className="flex p-1 rounded-xl bg-base-card border border-line">
           {(
             [
@@ -314,7 +316,9 @@ export default function ChromeFlow() {
             </button>
           </div>
         )}
-      </div>
+          </div>
+        </>
+      )}
 
       {tab === 'workspace' ? (
         <FlowWorkspace

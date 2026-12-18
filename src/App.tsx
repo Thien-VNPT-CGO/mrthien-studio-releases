@@ -20,6 +20,7 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const [page, setPage] = useState<PageId>('tools')
   const [renewOpen, setRenewOpen] = useState(false)
+  const [flowFocus, setFlowFocus] = useState(false)
   const [embedded, setEmbedded] = useEmbeddedTool()
   const update = useUpdateStatus()
 
@@ -45,6 +46,11 @@ export default function App() {
   useEffect(() => {
     if (page === 'admin' && session?.role !== 'admin') setPage('tools')
   }, [page, session?.role])
+
+  // Rời trang Google Flow hoặc đăng xuất thì tắt chế độ chỉ hiển thị khung Flow
+  useEffect(() => {
+    if (page !== 'chrome' || !session?.loggedIn) setFlowFocus(false)
+  }, [page, session?.loggedIn])
 
   // Trạng thái tool đang nhúng trong Studio (nhận cập nhật từ main process)
   useEffect(() => {
@@ -87,9 +93,11 @@ export default function App() {
             reloadSettings,
             go: setPage,
             showRenew: () => setRenewOpen(true),
+            flowFocus,
+            setFlowFocus,
           }
         : null,
-    [session, settings, reloadSettings],
+    [session, settings, reloadSettings, flowFocus],
   )
 
   if (!ctx) {
@@ -109,15 +117,15 @@ export default function App() {
   return (
     <AppCtx.Provider value={ctx}>
       <div className="h-full flex flex-col">
-        <Titlebar />
+        <Titlebar onExitFocus={flowFocus ? () => setFlowFocus(false) : undefined} />
         <UpdateBanner st={update} />
         {!ctx.session.loggedIn ? (
           <LoginActivation session={ctx.session} settings={ctx.settings} onLoggedIn={setSession} />
         ) : (
           <div className="flex-1 flex min-h-0">
-            <Sidebar page={page} />
+            {!flowFocus && <Sidebar page={page} />}
             <main className="flex-1 flex flex-col min-w-0 relative">
-              {ctx.session.warning && (
+              {ctx.session.warning && !flowFocus && (
                 <div className="bg-danger/15 border-b border-danger/40 px-8 py-2 text-sm text-danger flex items-center gap-2">
                   <AlertTriangle size={16} /> {ctx.session.warning}
                 </div>
