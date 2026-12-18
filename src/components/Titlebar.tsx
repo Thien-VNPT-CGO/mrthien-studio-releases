@@ -1,6 +1,7 @@
 import { Copy, Minimize2, Minus, Square, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import logo from '../assets/logo.png'
+import { UpdatePill } from './UpdateNotice'
 
 export default function Titlebar({ onExitFocus }: { onExitFocus?: () => void }) {
   const [max, setMax] = useState(false)
@@ -20,6 +21,7 @@ export default function Titlebar({ onExitFocus }: { onExitFocus?: () => void }) 
           <Minimize2 size={12} /> Thoát toàn màn hình
         </button>
       )}
+      <UpdatePill />
       <div className="no-drag ml-auto flex h-full">
         <button
           onClick={() => window.api.win.minimize()}

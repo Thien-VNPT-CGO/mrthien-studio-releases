@@ -127,7 +127,7 @@ $env:MRTHIEN_LICENSE_URL='http://127.0.0.1:54321'; $env:MRTHIEN_LICENSE_KEY='dev
 
 ## 6c. Tự cập nhật
 
-App tự kiểm tra bản mới khi mở và sau đó mỗi 4 giờ. Có bản mới thì app tải ngầm, rồi hiện thông báo **"Bản mới đã sẵn sàng — Cập nhật ngay"**. Nếu khách không bấm, bản mới sẽ tự cài khi khách tắt app. Dữ liệu của khách (tool, profile Chrome, đăng nhập) được giữ nguyên.
+App tự kiểm tra bản mới khi mở và sau đó mỗi 4 giờ. Có bản mới thì app tải ngầm, rồi hiện thông báo **"Bản mới đã sẵn sàng — Cập nhật ngay"**. Thêm vào đó, ngay khi phát hiện bản mới, **thanh tiêu đề trên cùng luôn hiện huy hiệu nhỏ**: *“Đang tải bản mới v… %”* (đang tải) và *“Bản mới v… — Cập nhật ngay”* (đã sẵn sàng, bấm vào là cài) — huy hiệu vẫn nhìn thấy khi đang mở khung Google Flow hay tool nhúng. Nếu khách không bấm, bản mới sẽ tự cài khi khách tắt app. Dữ liệu của khách (tool, profile Chrome, đăng nhập) được giữ nguyên.
 
 **Bắt buộc cập nhật:** khi phát hành với `--mandatory`, mọi máy đang dùng bản cũ sẽ bị khóa chức năng và chỉ còn nút **Cài đặt & khởi động lại**. Dùng khi bản cũ có lỗi nghiêm trọng.
 

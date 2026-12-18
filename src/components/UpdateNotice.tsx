@@ -17,6 +17,42 @@ export function useUpdateStatus(): UpdateStatus | null {
 
 const install = () => void window.api.update.install()
 
+/**
+ * Huy hiệu nhỏ trên thanh tiêu đề: luôn nhìn thấy khi có bản mới (kể cả khi đang mở khung Flow
+ * hay tool nhúng che nội dung), bấm để cập nhật.
+ */
+export function UpdatePill() {
+  const st = useUpdateStatus()
+  if (!st || !st.enabled || st.mandatory) return null
+  if (st.state === 'downloaded') {
+    return (
+      <button
+        onClick={install}
+        title={`Có phiên bản mới v${st.version ?? ''} — bấm để cài đặt và khởi động lại`}
+        className="no-drag ml-2 flex items-center gap-1.5 rounded-full border border-ok/50 bg-ok/15 px-2.5 py-1 text-[11px] font-semibold text-ok hover:bg-ok/25 shrink-0"
+      >
+        <Rocket size={12} />
+        <span className="truncate">Bản mới v{st.version} — Cập nhật ngay</span>
+      </button>
+    )
+  }
+  if (st.state === 'downloading' || st.state === 'available') {
+    return (
+      <span
+        title="Đang tải bản cập nhật mới về máy"
+        className="no-drag ml-2 flex items-center gap-1.5 rounded-full border border-brand/40 bg-brand/10 px-2.5 py-1 text-[11px] font-semibold text-brand shrink-0"
+      >
+        <Loader2 size={12} className="animate-spin" />
+        <span className="truncate">
+          Đang tải bản mới v{st.version ?? ''}
+          {st.state === 'downloading' ? `… ${st.percent}%` : '…'}
+        </span>
+      </span>
+    )
+  }
+  return null
+}
+
 /** Dải thông báo phía trên nội dung khi có bản mới (không bắt buộc) */
 export function UpdateBanner({ st }: { st: UpdateStatus | null }) {
   if (!st || st.mandatory) return null
