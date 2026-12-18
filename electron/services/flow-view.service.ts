@@ -32,11 +32,69 @@ const ALLOWED_PERMISSIONS = new Set([
 ])
 
 const ZOOM_STEPS = [0.5, 0.6, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25]
+/** Thu phóng mặc định của khung Flow (vừa đủ thấy toàn bộ giao diện công cụ) */
+const DEFAULT_ZOOM = 0.8
+
+/**
+ * Ẩn các "rìa" của Google Flow khi đang xem công cụ (thanh trên, thanh bên, thanh chat,
+ * dòng miễn trừ, thanh tài khoản Google) — chỉ giữ lại đúng khung công cụ phủ kín.
+ * Chỉ chèn khi URL là trang công cụ (/shared/tool/... hoặc /project/.../tool/...).
+ */
+const FLOW_TOOL_CSS = `
+flow-applet-view-header,
+flow-applet-view-footer,
+flow-project-nav-list,
+.applet-chat-sidebar,
+.boqOnegoogleliteOgbOneGoogleBar,
+flow-footer-disclaimer,
+.flow-footer-disclaimer {
+  display: none !important;
+}
+mat-sidenav.project-sidenav,
+mat-sidenav.mat-drawer {
+  display: none !important;
+}
+html, body {
+  overflow: hidden !important;
+}
+main.aisandbox-content {
+  overflow: hidden !important;
+  scrollbar-gutter: auto !important;
+  scrollbar-width: none !important;
+}
+mat-sidenav-content,
+mat-sidenav-container,
+.sidenav-content-body,
+.applet-view-main-container,
+.applet-view-content,
+.applet-view-page,
+.iframe-container,
+.flow-project-shell,
+flow-applet-view-page {
+  padding: 0 !important;
+  margin: 0 !important;
+  gap: 0 !important;
+  max-width: none !important;
+}
+.applet-view-main-container iframe,
+.iframe-container iframe {
+  display: block !important;
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0 !important;
+  flex: 1 1 auto !important;
+  border-radius: 0 !important;
+}
+`
 
 interface Entry {
   view: WebContentsView
   zoom: number
   visible: boolean
+  /** Khóa CSS đã chèn (để gỡ khi rời trang công cụ) */
+  cssKey: string | null
+  /** Hàng đợi tuần tự việc chèn/gỡ CSS */
+  styleChain: Promise<void>
 }
 
 type StateListener = (s: FlowViewState) => void
@@ -90,6 +148,28 @@ class FlowViewService {
     return [...this.views.keys()]
   }
 
+  /** Xếp hàng chèn/gỡ CSS chỉ giữ lại khung công cụ tuỳ theo trang hiện tại */
+  private applyToolStyle(entry: Entry): Promise<void> {
+    entry.styleChain = entry.styleChain.then(() => this.syncToolStyle(entry)).catch(() => undefined)
+    return entry.styleChain
+  }
+
+  private async syncToolStyle(entry: Entry): Promise<void> {
+    const wc = entry.view.webContents
+    if (wc.isDestroyed()) return
+    const old = entry.cssKey
+    entry.cssKey = null
+    if (old) await wc.removeInsertedCSS(old).catch(() => undefined)
+    if (wc.isDestroyed()) return
+    const url = wc.getURL()
+    if (!/^https?:\/\/flow\.google\.com\//i.test(url) || !/\/tool\//i.test(url)) return
+    try {
+      entry.cssKey = await wc.insertCSS(FLOW_TOOL_CSS)
+    } catch {
+      entry.cssKey = null
+    }
+  }
+
   /** Mở (hoặc trả về) khung Flow của profile */
   open(id: string): Result<FlowViewState> {
     const profile = db.get().chromeProfiles.find((p) => p.id === id)
@@ -110,7 +190,7 @@ class FlowViewService {
     })
     view.setBackgroundColor('#0D0D10')
     view.setVisible(false)
-    const entry: Entry = { view, zoom: 1, visible: false }
+    const entry: Entry = { view, zoom: DEFAULT_ZOOM, visible: false, cssKey: null, styleChain: Promise.resolve() }
     this.views.set(id, entry)
     this.win.contentView.addChildView(view)
 
@@ -137,8 +217,14 @@ class FlowViewService {
     wc.on('will-navigate', (e, url) => {
       if (!/^https?:\/\//i.test(url)) e.preventDefault()
     })
-    // Giữ zoom riêng của khung khi trang đổi
-    wc.on('did-finish-load', () => wc.setZoomFactor(entry.zoom))
+    // Giữ zoom riêng của khung khi trang đổi + ẩn các rìa Google Flow khi vào trang công cụ
+    wc.on('dom-ready', () => void this.applyToolStyle(entry))
+    wc.on('did-navigate-in-page', () => void this.applyToolStyle(entry))
+    wc.on('did-finish-load', () => {
+      wc.setZoomFactor(entry.zoom)
+      void this.applyToolStyle(entry)
+    })
+    wc.setZoomFactor(entry.zoom)
 
     // Chưa có phiên Google (hoặc phiên hết hạn): chọn ngẫu nhiên tài khoản Admin đã lưu để tự đăng nhập
     const flowUrl = profile.url || db.get().settings.defaultFlowUrl
@@ -226,7 +312,7 @@ class FlowViewService {
         const i = ZOOM_STEPS.findIndex((z) => z >= e.zoom - 0.001)
         e.zoom =
           action === 'zoomReset'
-            ? 1
+            ? DEFAULT_ZOOM
             : ZOOM_STEPS[Math.max(0, Math.min(ZOOM_STEPS.length - 1, (i < 0 ? 6 : i) + (action === 'zoomIn' ? 1 : -1)))]
         wc.setZoomFactor(e.zoom)
         break

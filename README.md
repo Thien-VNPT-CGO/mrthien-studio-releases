@@ -238,9 +238,10 @@ Dùng cho tool của bên thứ ba mà mỗi máy cần một key. Bạn mua đ�
 
 ## 6g. Chế độ chỉ hiển thị khung Flow (Toàn màn hình)
 
-- Trong **Không gian Flow**, bấm nút **Toàn màn hình** trên thanh tab (biểu tượng 4 góc) để app ẩn **thanh bên + thanh trên + thanh tab + thanh điều hướng** — chỉ còn khung Google Flow phủ kín cửa sổ (giống như ảnh khung công cụ).
-- Muốn thoát, bấm **Thoát toàn màn hình** ở thanh tiêu đề trên cùng (cạnh logo). Đóng hết khung Flow cũng tự thoát chế độ này.
-- Chế độ này chỉ ẩn giao diện của app; thanh bên/thanh trên của chính trang Google Flow (nếu có) vẫn do Google hiển thị trong khung.
+- Trong **Không gian Flow**, mọi trang công cụ của Google Flow (`.../tool/...`) đều được **cắt bỏ các rìa** (thanh trên, thanh bên, thanh chat, dòng miễn trừ, thanh tài khoản Google) — chỉ giữ lại đúng khung công cụ phủ kín khung xem (giống ảnh khung công cụ).
+- Bấm nút **Toàn màn hình** trên thanh tab để app ẩn thêm **thanh bên + thanh trên + thanh tab + thanh điều hướng của app** — chỉ còn khung Google Flow phủ kín cửa sổ.
+- Muốn thoát chế độ Toàn màn hình, bấm **Thoát toàn màn hình** ở thanh tiêu đề trên cùng (cạnh logo). Đóng hết khung Flow cũng tự thoát chế độ này.
+- Mức thu phóng mặc định của mỗi khung Flow là **80%** (nút phần trăm trên thanh điều hướng để đặt lại về 80%, hoặc dùng dấu − / + để chỉnh).
 
 ## 7. Dữ liệu được lưu ở đâu
 
