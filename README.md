@@ -229,8 +229,8 @@ Dùng cho tool của bên thứ ba mà mỗi máy cần một key. Bạn mua đ�
 Áp dụng cho **cả offline và online** (Admin Dashboard → tab **Tài khoản Google**):
 
 - Admin lưu danh sách tài khoản Google: email, mật khẩu, **khóa bí mật TOTP** (Base32, 16–64 ký tự — điền nếu tài khoản Google có bật 2FA), ghi chú, bật/tắt. Xem thống kê số lần dùng tự động / lần dùng gần nhất / lỗi gần nhất trên máy đang mở Admin.
-- Khi khách mở một profile **Google Flow** (khung nhúng `WebContentsView`) mà profile đó **chưa có phiên đăng nhập Google**: app tự bấm nút **“Tạo bằng Google Flow”** trên trang giới thiệu `flow.google.com` để Google chuyển sang trang đăng nhập `accounts.google.com` (chỉ bấm khi đã có tài khoản Google đang bật trong danh sách; profile đã đăng nhập thì giữ nguyên). Trên trang đăng nhập, app chọn **ngẫu nhiên** một tài khoản đang bật (có mật khẩu) rồi tự điền email → mật khẩu → mã 2FA TOTP (nếu có khóa TOTP; Google đang mặc định phương thức khác thì tự chọn *Thử cách khác → Ứng dụng xác thực*), bấm Tiếp theo / xác nhận đồng ý, xong quay về Flow. Thanh trạng thái ngay trên khung Flow hiển thị tiến trình / thành công / lỗi.
-- Profile đã có phiên Google thì **giữ nguyên**, không đăng nhập lại (mỗi profile là một phiên cookie riêng). Muốn đổi tài khoản cho profile: đăng xuất Google ngay trong khung Flow rồi mở lại profile (app sẽ chọn ngẫu nhiên tài khoản khác), hoặc xóa profile đó và tạo profile mới (xóa profile sẽ xóa toàn bộ dữ liệu phiên Chrome của profile).
+- Khi khách mở một profile **Google Flow** (khung nhúng `WebContentsView`) mà profile đó **chưa có phiên đăng nhập Google**: app chọn **ngẫu nhiên** một tài khoản đang bật (có mật khẩu) rồi tự đăng nhập bằng **Google Chrome thật** trên máy (vì Google chặn đăng nhập trong trình duyệt nhúng/Electron với thông báo *“Trình duyệt hoặc ứng dụng này có thể không an toàn”*). App mở một cửa sổ Chrome riêng của profile (thư mục dữ liệu `chrome_login\<id>`), tự điền email → mật khẩu → mã 2FA TOTP (nếu có khóa TOTP; Google đang mặc định phương thức khác thì tự chọn *Thử cách khác → Ứng dụng xác thực*), chờ Google chuyển về Flow rồi **chuyển cookie phiên sang khung Flow nhúng** và tải lại Flow — khung Flow đã đăng nhập. Cửa sổ Chrome hiện ra để nếu Google yêu cầu captcha / xác minh thiết bị thì người dùng xử lý ngay trong đó, sau đó app tự tiếp tục. Profile đã có phiên Google thì **giữ nguyên**, không đăng nhập lại. Thanh trạng thái ngay trên khung Flow hiển thị tiến trình / thành công / lỗi. Nếu máy chưa cài Google Chrome, app thử cách cũ (bấm nút đăng nhập ngay trong khung Flow) và báo lỗi rõ ràng nếu Google chặn.
+- Các lần mở profile sau dùng lại thư mục Chrome của profile nên Google nhớ thiết bị, đăng nhập nhanh hơn. Nhiều profile mở cùng lúc sẽ đăng nhập lần lượt (mỗi lúc 1 cửa sổ Chrome).
 - Đây là cơ chế **best-effort**: Google thay đổi giao diện đăng nhập, captcha, xác minh thiết bị hoặc chặn "trình duyệt không an toàn" bất kỳ lúc nào — khi đó khung Flow báo lỗi màu đỏ để người dùng **đăng nhập thủ công** trong khung. Tự động điền mật khẩu có thể **không đúng Điều khoản sử dụng của Google** — hãy dùng tài khoản chuyên dụng, bật 2FA và chấp nhận rủi ro tài khoản bị Google khóa.
 - **Lưu ý bảo mật:** mật khẩu Google là dữ liệu nhạy cảm. Offline: lưu trong `studio.db` (mã hóa AES-256-GCM, khóa `STORE_SECRET`). Online: lưu trong `lic_config.google_accounts` trên Supabase; khi khách kích hoạt hợp lệ (đúng mã + HWID + token phiên, chưa hết hạn), app khách được gọi `lic_google_accounts` để nhận **các tài khoản đang bật** nhằm tự điền. Vì vậy chỉ nên dùng tài khoản Google phụ/chuyên dụng, không dùng tài khoản chính của bạn.
 - **Online:** đồng bộ danh sách tự động khi mở Flow (tối đa 1 phút gọi lại 1 lần) và sau khi đăng nhập/kích hoạt; Admin sửa danh sách → lưu ngay trên server qua `adm_google_accounts_set` (`adm_google_accounts_list` để xem). Project Supabase cũ: chạy [server/supabase/005_google_accounts.sql](server/supabase/005_google_accounts.sql).
@@ -242,6 +242,7 @@ Dùng cho tool của bên thứ ba mà mỗi máy cần một key. Bạn mua đ�
 
 - `studio.db` — dữ liệu (tool, profile, license, key, nhật ký), **mã hóa AES-256-GCM**. Nếu file bị sửa tay, app sẽ đổi tên nó thành `.corrupt-*` và khởi tạo lại.
 - `running-tools.json` — danh sách PID tool `.exe` đang chạy (để theo dõi/tắt/nhúng lại sau khi mở lại Studio).
+- `chrome_login\{id}\` — dữ liệu Chrome thật dùng để tự động đăng nhập Google cho profile (xóa khi xóa profile).
 - `chrome_profiles\{id}\` — dữ liệu Chrome riêng của từng profile.
 
 ## 8. Cấu trúc dự án
@@ -258,7 +259,9 @@ electron/
     license.provider.ts    # Chọn chế độ offline/online theo license-server.json
     totp.service.ts        # Sinh/kiểm tra mã 2FA (TOTP RFC 6238) + mã khôi phục (offline)
     google-accounts.service.ts # Làm sạch/kiểm tra/chọn ngẫu nhiên tài khoản Google
-    google-login.service.ts    # Tự động điền đăng nhập Google cho khung Flow nhúng
+    google-login.service.ts    # Tự động đăng nhập Google cho khung Flow nhúng
+    google-login.scripts.ts    # Script điền form đăng nhập Google (dùng chung Electron + Chrome)
+    chrome-login.service.ts    # Đăng nhập Google bằng Chrome thật rồi chuyển cookie phiên vào khung Flow
     server-config.ts       # Đọc cấu hình server + nguồn cập nhật
     updater.service.ts     # Tự cập nhật (electron-updater), bắt buộc cập nhật
     launcher.service.ts    # Chạy / dừng tool .exe (taskkill /T), lưu PID để theo dõi sau khi mở lại Studio

@@ -13,6 +13,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { FlowLayoutRect, FlowNavAction, FlowViewState, Result } from '../../shared/types'
 import { db } from '../database/db'
+import { chromeLogin } from './chrome-login.service'
 import { googleLogin } from './google-login.service'
 
 const fail = <T>(code: 'NOT_FOUND' | 'BAD_INPUT', error: string): Result<T> => ({ ok: false, code, error })
@@ -140,8 +141,9 @@ class FlowViewService {
     wc.on('did-finish-load', () => wc.setZoomFactor(entry.zoom))
 
     // Chưa có phiên Google (hoặc phiên hết hạn): chọn ngẫu nhiên tài khoản Admin đã lưu để tự đăng nhập
-    googleLogin.start(id, wc)
-    void wc.loadURL(profile.url || db.get().settings.defaultFlowUrl).catch(() => undefined)
+    const flowUrl = profile.url || db.get().settings.defaultFlowUrl
+    googleLogin.start(id, wc, flowUrl)
+    void wc.loadURL(flowUrl).catch(() => undefined)
     db.update(() => (profile.lastOpenedAt = Date.now()))
     db.log('chrome', `Mở Flow nhúng "${profile.name}"`)
     return { ok: true, data: this.state(id, entry) }
@@ -256,6 +258,7 @@ class FlowViewService {
       /* bỏ qua */
     }
     this.sessions.delete(id)
+    chromeLogin.clear(id)
     const dir = path.join(app.getPath('userData'), 'Partitions', `flow-${id}`)
     try {
       fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 })

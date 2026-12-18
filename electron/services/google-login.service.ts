@@ -1,26 +1,28 @@
 /**
  * Tự động đăng nhập Google cho từng khung Google Flow nhúng (WebContentsView).
  *
- * Khi mở một profile chưa đăng nhập Google:
- *  - Chọn NGẪU NHIÊN một tài khoản Google đang bật do Admin lưu,
- *  - Điền email → mật khẩu → mã 2FA (TOTP nếu có cấu hình khóa) trên trang đăng nhập Google,
- *  - Chờ Google chuyển hướng về Google Flow là xong.
- *
- * Đây là cơ chế "best-effort": giao diện đăng nhập của Google thay đổi thường xuyên
- * và có thể yêu cầu captcha / xác minh thiết bị. Khi bị chặn, app dừng và báo lỗi để
- * người dùng đăng nhập thủ công. Nếu profile đã có phiên Google (cookie còn hạn),
- * app giữ nguyên phiên đó và không đăng nhập lại.
+ * Cách hoạt động:
+ *  - Khi mở một profile chưa đăng nhập Google: chọn NGẪU NHIÊN một tài khoản Google
+ *    đang bật do Admin lưu, rồi đăng nhập bằng **Chrome thật** (Google chặn đăng nhập
+ *    trong Electron với thông báo "Trình duyệt hoặc ứng dụng này có thể không an toàn").
+ *    Sau khi đăng nhập xong, cookie phiên được chuyển vào khung Flow nhúng.
+ *  - Nếu máy chưa cài Chrome: quay lại cách cũ (bấm nút đăng nhập ngay trong khung Flow)
+ *    và báo lỗi rõ ràng nếu Google chặn.
+ *  - Profile đã có phiên Google thì giữ nguyên, không đăng nhập lại.
  */
 import type { WebContents } from 'electron'
 import type { FlowLoginState, GoogleAccount } from '../../shared/types'
 import { db } from '../database/db'
+import { chromeLogin, GOOGLE_AUTH_COOKIES, type ChromeLoginResult } from './chrome-login.service'
 import { pickRandomGoogleAccount, recordGoogleAccountUse } from './google-accounts.service'
+import { buildLaunchScript, buildLoginScript } from './google-login.scripts'
 import { lic } from './license.provider'
 import { currentTotpStep, totpCode } from './totp.service'
 
 const TICK_MS = 1200
 const ACTION_COOLDOWN_MS = 2200
-const MAX_DURATION_MS = 120_000
+/** Đủ thời gian cho đăng nhập qua Chrome (xếp hàng + captcha + xác minh thiết bị) */
+const MAX_DURATION_MS = 600_000
 const MAX_WAIT_TICKS = 25
 /** Chờ tối đa chừng này kể từ lúc mở khung để danh sách tài khoản Google (online) kịp đồng bộ về */
 const ACCOUNTS_GRACE_MS = 8000
@@ -39,6 +41,8 @@ interface ScriptResult {
 interface Job {
   id: string
   wc: WebContents
+  /** URL Flow của profile (dùng làm trang quay về sau khi đăng nhập Google) */
+  flowUrl: string
   account: GoogleAccount | null
   startedAt: number
   cooldownUntil: number
@@ -47,197 +51,17 @@ interface Job {
   busy: boolean
   done: boolean
   announced: boolean
+  /** Đang mở Chrome thật để đăng nhập */
+  chromeRunning: boolean
+  /** Đã thử đăng nhập bằng Chrome (thành công / thất bại / máy chưa cài Chrome) */
+  chromeTried: boolean
+  /** Được phép đăng nhập ngay trong khung nhúng (khi không dùng được Chrome) */
+  allowEmbedded: boolean
   timer: ReturnType<typeof setInterval> | null
   wake: () => void
 }
 
 type Listener = (s: FlowLoginState) => void
-
-/**
- * Script chạy trên trang Google Flow chưa đăng nhập (flow.google.com/about):
- * bấm nút "Tạo bằng Google Flow" (hoặc liên kết đăng nhập tài khoản Google) để chuyển sang trang đăng nhập.
- */
-function buildLaunchScript(): string {
-  return `(() => {
-  const visible = (el) => {
-    if (!el || !el.isConnected) return false;
-    const r = el.getBoundingClientRect();
-    if (r.width < 4 || r.height < 4) return false;
-    const s = getComputedStyle(el);
-    return s.display !== 'none' && s.visibility !== 'hidden' && Number(s.opacity) > 0.05;
-  };
-  const textOf = (el) => ((el && (el.innerText || el.textContent || el.getAttribute?.('aria-label') || '')) || '').replace(/\\s+/g, ' ').trim();
-  const els = Array.from(document.querySelectorAll('button, a, [role="button"]')).filter(visible);
-  const re = /^(tạo bằng google flow|create with google flow|dùng thử google flow|try google flow|try flow)$/i;
-  const cta = els.find((el) => !el.disabled && re.test(textOf(el)));
-  if (cta) {
-    try { cta.scrollIntoView({ block: 'center' }); } catch {}
-    try { cta.click(); return { clicked: true, how: 'cta', text: textOf(cta).slice(0, 80) }; } catch {}
-  }
-  const signin = els.find((el) => /^https:\\/\\/accounts\\.google\\.com\\/(ServiceLogin|v3\\/signin)/i.test(el.getAttribute('href') || ''));
-  if (signin) {
-    try { signin.click(); return { clicked: true, how: 'signin-link' }; } catch {}
-  }
-  return { clicked: false, href: location.href };
-})()`
-}
-
-/** Script chạy trong trang Google: nhận diện bước đăng nhập hiện tại, điền và bấm nút */
-function buildLoginScript(email: string, password: string, totp: string): string {
-  const params = JSON.stringify({ email, password, totp })
-    .replace(/</g, '\\u003c')
-    .replace(/\u2028/g, '\\u2028')
-    .replace(/\u2029/g, '\\u2029')
-  return `(() => {
-  const P = ${params};
-  const textOf = (el) => ((el && (el.innerText || el.textContent || el.getAttribute?.('aria-label') || '')) || '').replace(/\\s+/g, ' ').trim();
-  const visible = (el) => {
-    if (!el || !el.isConnected) return false;
-    const r = el.getBoundingClientRect();
-    if (r.width < 4 || r.height < 4) return false;
-    const s = getComputedStyle(el);
-    return s.display !== 'none' && s.visibility !== 'hidden' && Number(s.opacity) > 0.05;
-  };
-  const pick = (sels) => {
-    for (const sel of sels) {
-      let list;
-      try { list = document.querySelectorAll(sel); } catch { continue; }
-      for (const el of list) if (visible(el) && !el.disabled && !el.readOnly) return el;
-    }
-    return null;
-  };
-  const pickAny = (sels) => {
-    for (const sel of sels) {
-      let list;
-      try { list = document.querySelectorAll(sel); } catch { continue; }
-      for (const el of list) if (visible(el)) return el;
-    }
-    return null;
-  };
-  const setVal = (el, value) => {
-    try { el.focus(); } catch {}
-    const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-    const desc = Object.getOwnPropertyDescriptor(proto, 'value');
-    if (desc && desc.set) desc.set.call(el, value); else el.value = value;
-    try { el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: value })); }
-    catch { el.dispatchEvent(new Event('input', { bubbles: true })); }
-    el.dispatchEvent(new Event('change', { bubbles: true }));
-    try { el.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: 'Tab' })); } catch {}
-  };
-  const press = (el) => {
-    if (!el) return false;
-    try { el.scrollIntoView({ block: 'center' }); } catch {}
-    try { el.click(); return true; } catch { return false; }
-  };
-  const next = (id) => {
-    const box = document.getElementById(id);
-    if (box) {
-      const btn = box.tagName === 'BUTTON' ? box : box.querySelector('button, [role="button"], input[type="submit"]');
-      if (press(btn || box)) return true;
-    }
-    const textBtn = Array.from(document.querySelectorAll('button, [role="button"], input[type="submit"]'))
-      .find((el) => visible(el) && !el.disabled && /^(tiếp theo|next)$/i.test(textOf(el) || (el.value || '').trim()));
-    if (textBtn) return press(textBtn);
-    const submit = pickAny(['button[type="submit"]', 'input[type="submit"]']);
-    return press(submit);
-  };
-  const body = textOf(document.body).slice(0, 8000);
-  const host = (location.hostname || '').toLowerCase();
-  const pathQuery = (location.pathname || '') + (location.search || '');
-  const blocked = (reason) => ({ step: 'blocked', reason });
-
-  if (pickAny(['iframe[src*="recaptcha"]', 'iframe[src*="hcaptcha"]', '#captcha', '[data-sitekey]'])) {
-    return blocked('Google yêu cầu xác minh (captcha). Hãy đăng nhập thủ công trong khung Flow.');
-  }
-  if (/trình duyệt này hoặc ứng dụng này có thể không an toàn|this browser or app may not be secure|không thể đăng nhập vào tài khoản|couldn.t sign you in/i.test(body)) {
-    return blocked('Google từ chối đăng nhập tự động. Hãy đăng nhập thủ công trong khung Flow.');
-  }
-  if (/\\/signin\\/rejected/i.test(pathQuery) || /không tìm thấy tài khoản google|couldn.t find your google account|không thể đăng nhập cho bạn/i.test(body)) {
-    return blocked('Google từ chối đăng nhập (sai email/mật khẩu hoặc tài khoản bị hạn chế). Kiểm tra lại tài khoản Google đã lưu.');
-  }
-  if (/sai mật khẩu|mật khẩu[^.]{0,40}không đúng|không đúng[^.]{0,20}mật khẩu|wrong password|incorrect password/i.test(body)) {
-    return blocked('Sai mật khẩu Google. Kiểm tra lại tài khoản đã lưu.');
-  }
-  if (/mã[^.]{0,30}không đúng|mã[^.]{0,30}không hợp lệ|wrong code|incorrect code|invalid code/i.test(body)) {
-    return blocked('Mã xác thực 2 lớp (TOTP) không đúng hoặc đã hết hạn.');
-  }
-
-  if (host === 'accounts.google.com') {
-    // 1) Ô email
-    const emailEl = pick(['input#identifierId', 'input[name="identifier"]', 'input[type="email"]', 'input[name="email"]', 'input[autocomplete="username"]']);
-    if (emailEl) {
-      if (emailEl.value !== P.email) setVal(emailEl, P.email);
-      const submitted = next('identifierNext');
-      return { step: 'email', submitted };
-    }
-    // 2) Ô mật khẩu
-    const pwEl = pick(['input[type="password"]', 'input[name="Passwd"]', 'input[name="password"]']);
-    if (pwEl) {
-      if (pwEl.value !== P.password) setVal(pwEl, P.password);
-      const submitted = next('passwordNext');
-      return { step: 'password', submitted };
-    }
-    // 3) Mã xác minh 2 lớp (TOTP)
-    const totpEl = pick(['input[name="totpPin"]', 'input#totpPin', 'input[name="Pin"]', 'input[autocomplete="one-time-code"]']);
-    if (totpEl) {
-      if (!P.totp) return blocked('Tài khoản Google yêu cầu xác thực 2 lớp nhưng chưa cấu hình khóa TOTP (Base32).');
-      if (totpEl.value !== P.totp) setVal(totpEl, P.totp);
-      const submitted = next('totpNext');
-      return { step: 'totp', submitted };
-    }
-    // 3b) Xác minh 2 bước: nếu Google đang mặc định phương thức khác (ví dụ Google prompt trên điện thoại)
-    // thì chọn "Thử cách khác" → "Ứng dụng xác thực" để nhập mã TOTP đã lưu
-    const twoFa =
-      /\/challenge\/(iap|totp|sk|sms|az|selection|ipp)/i.test(pathQuery) ||
-      /xác minh 2 bước|xác minh 2 lớp|2-step verification|verify it.s you/i.test(body);
-    if (twoFa) {
-      if (!P.totp) return blocked('Tài khoản Google yêu cầu xác thực 2 lớp nhưng chưa cấu hình khóa TOTP (Base32).');
-      const clickable = Array.from(document.querySelectorAll('[role="link"], [role="button"], [role="radio"], a, button, li')).filter(
-        (el) => visible(el) && !el.disabled);
-      const totpChoice = clickable
-        .filter((el) => /(ứng dụng xác thực|google authenticator|authenticator)/i.test(textOf(el)))
-        .sort((a, b) => textOf(a).length - textOf(b).length)[0];
-      if (totpChoice && !/thử cách khác|try another way/i.test(textOf(totpChoice))) {
-        press(totpChoice);
-        return { step: 'twofa', submitted: true };
-      }
-      const other = clickable.find((el) => /^(thử cách khác|thử phương thức khác|try another way|try a different way|more options)$/i.test(textOf(el)));
-      if (other) {
-        press(other);
-        return { step: 'twofa', submitted: true };
-      }
-    }
-    // 4) Màn hình chọn tài khoản
-    if (/AccountChooser|accountchooser/i.test(pathQuery) || pickAny(['[data-identifier]', '[data-email]', '[data-gaia-id]'])) {
-      const items = Array.from(document.querySelectorAll('[data-identifier], [data-email], [data-gaia-id]'));
-      const mine = items.find((el) => {
-        const id = (el.getAttribute('data-identifier') || el.getAttribute('data-email') || '') + ' ' + textOf(el);
-        return id.toLowerCase().includes(P.email.toLowerCase());
-      });
-      if (mine && visible(mine)) {
-        press(mine.querySelector('button, [role="button"]') || mine);
-        return { step: 'chooser', submitted: true };
-      }
-      const other = Array.from(document.querySelectorAll('div, button, a, span')).find((el) =>
-        visible(el) && /^(dùng tài khoản khác|use another account|tài khoản khác)$/i.test(textOf(el)));
-      if (other) {
-        press(other);
-        return { step: 'chooser', submitted: true };
-      }
-    }
-    // 5) Trang đồng ý / xác nhận của Google (OAuth consent, xác minh thiết bị...)
-    const re = /^(tiếp tục|continue|tiếp theo|next|cho phép|allow|đồng ý|i agree|accept|chấp nhận|xác nhận|confirm|đồng ý và tiếp tục)$/i;
-    const btns = Array.from(document.querySelectorAll('button, [role="button"], input[type="submit"]')).filter(
-      (el) => visible(el) && !el.disabled);
-    const hit = btns.find((b) => re.test(textOf(b)) || re.test((b.value || '').trim()));
-    if (hit) {
-      press(hit);
-      return { step: 'consent', submitted: true };
-    }
-  }
-  return { step: 'wait' };
-})()`
-}
 
 class GoogleLoginService {
   private jobs = new Map<string, Job>()
@@ -255,12 +79,13 @@ class GoogleLoginService {
     }
   }
 
-  /** Bắt đầu theo dõi khung Flow vừa mở. Chỉ thực sự đăng nhập khi trang chuyển tới accounts.google.com */
-  start(id: string, wc: WebContents): void {
+  /** Bắt đầu theo dõi khung Flow vừa mở và tự đăng nhập Google nếu chưa có phiên */
+  start(id: string, wc: WebContents, flowUrl: string): void {
     this.cancel(id)
     const job: Job = {
       id,
       wc,
+      flowUrl,
       account: null,
       startedAt: Date.now(),
       cooldownUntil: Date.now() + 600,
@@ -269,6 +94,9 @@ class GoogleLoginService {
       busy: false,
       done: false,
       announced: false,
+      chromeRunning: false,
+      chromeTried: false,
+      allowEmbedded: false,
       timer: null,
       wake: () => undefined,
     }
@@ -280,6 +108,7 @@ class GoogleLoginService {
     wc.on('did-navigate-in-page', wake)
     job.timer = setInterval(wake, TICK_MS)
     this.jobs.set(id, job)
+    void this.bootstrap(job)
   }
 
   /** Hủy theo dõi (khi đóng khung Flow / xóa profile) */
@@ -323,8 +152,75 @@ class GoogleLoginService {
     }
   }
 
+  /** Kiểm tra session của khung Flow đã có cookie đăng nhập Google chưa */
+  private async hasGoogleSession(job: Job): Promise<boolean> {
+    const cookies = await job.wc.session.cookies.get({})
+    return cookies.some((c) => GOOGLE_AUTH_COOKIES.includes(c.name) && /(^|\.)google\.com$/i.test(c.domain || ''))
+  }
+
+  /** Chọn tài khoản Google đang bật; chờ thêm một chút để bản online kịp đồng bộ danh sách */
+  private async pickAccount(job: Job): Promise<GoogleAccount | null> {
+    for (;;) {
+      if (job.done) return null
+      const acc = pickRandomGoogleAccount(lic().googleAccountsForLogin())
+      if (acc) return acc
+      if (Date.now() - job.startedAt >= ACCOUNTS_GRACE_MS) return null
+      await new Promise<void>((r) => setTimeout(r, 500))
+    }
+  }
+
+  /** Chạy ngay khi mở khung: nếu chưa có phiên Google thì đăng nhập bằng Chrome thật */
+  private async bootstrap(job: Job): Promise<void> {
+    if (job.done) return
+    try {
+      if (await this.hasGoogleSession(job)) return
+    } catch {
+      /* không đọc được cookie: vẫn thử đăng nhập */
+    }
+    const account = await this.pickAccount(job)
+    if (!account || job.done) return
+    job.account = account
+    await this.runChromeLogin(job, account)
+  }
+
+  /** Đăng nhập bằng Chrome thật rồi chuyển cookie vào khung Flow */
+  private async runChromeLogin(job: Job, account: GoogleAccount): Promise<void> {
+    if (job.done || job.chromeRunning || job.chromeTried) return
+    job.chromeTried = true
+    job.chromeRunning = true
+    this.emit({ id: job.id, state: 'running', email: account.email, message: 'Đang đăng nhập Google qua Chrome…' })
+    let result: ChromeLoginResult
+    try {
+      result = await chromeLogin.loginForProfile(job.id, account, job.flowUrl, (message) => {
+        if (!job.done) this.emit({ id: job.id, state: 'running', email: account.email, message })
+      })
+    } catch (e) {
+      result = { ok: false, message: `Đăng nhập Google bằng Chrome thất bại: ${(e as Error).message}` }
+    } finally {
+      job.chromeRunning = false
+    }
+    if (job.done) return
+    if (result.ok) {
+      job.actions += 1
+      try {
+        await job.wc.loadURL(job.flowUrl)
+      } catch {
+        /* khung có thể đã đóng */
+      }
+      this.finish(job, 'success', result.message)
+      return
+    }
+    if (result.fallback) {
+      // Máy chưa cài Chrome: quay lại cách đăng nhập trong khung nhúng
+      job.allowEmbedded = true
+      job.cooldownUntil = Date.now() + 800
+      return
+    }
+    this.finish(job, 'error', result.message)
+  }
+
   private async tick(job: Job): Promise<void> {
-    if (job.done || job.busy) return
+    if (job.done || job.busy || job.chromeRunning) return
     const wc = job.wc
     if (wc.isDestroyed()) {
       this.finish(job, 'error', 'Khung Flow đã đóng.')
@@ -356,15 +252,21 @@ class GoogleLoginService {
         return
       }
       // Chưa đăng nhập: Flow mở trang giới thiệu flow.google.com/about chứ không tự chuyển sang Google Login.
-      // Bấm nút "Tạo bằng Google Flow" để Google chuyển sang trang đăng nhập (accounts.google.com).
       if (!/(^|\.)(flow\.google\.com|labs\.google)$/.test(host)) {
         this.finish(job, 'skipped', '')
         return
       }
+      // Trang Flow: nếu đang chờ/đã dùng Chrome để đăng nhập thì không bấm gì thêm
+      if (!job.allowEmbedded) {
+        if (job.account) return
+        if (now - job.startedAt < ACCOUNTS_GRACE_MS) return
+        this.finish(job, 'skipped', '')
+        return
+      }
+      // Máy chưa cài Chrome: bấm nút "Tạo bằng Google Flow" để sang trang đăng nhập Google (best-effort)
       if (!job.account) {
         job.account = pickRandomGoogleAccount(lic().googleAccountsForLogin())
         if (!job.account) {
-          // Có thể bản online chưa kịp đồng bộ danh sách: chờ thêm một chút; quá hạn coi như chưa cấu hình
           if (now - job.startedAt < ACCOUNTS_GRACE_MS) return
           this.finish(job, 'skipped', '')
           return
@@ -420,7 +322,22 @@ class GoogleLoginService {
       if (job.done) return
       const step = res?.step ?? 'wait'
       if (step === 'blocked') {
-        this.finish(job, 'error', res?.reason || 'Google chặn đăng nhập tự động.')
+        const reason = res?.reason || 'Google chặn đăng nhập tự động.'
+        // Google chặn trình duyệt nhúng: thử đăng nhập bằng Chrome thật (nếu chưa thử)
+        if (!job.chromeTried && /không an toàn|not be secure|từ chối đăng nhập tự động/i.test(reason)) {
+          job.busy = false
+          void this.runChromeLogin(job, account)
+          return
+        }
+        if (job.chromeTried && /không an toàn|not be secure|từ chối đăng nhập tự động/i.test(reason)) {
+          this.finish(
+            job,
+            'error',
+            'Google chặn đăng nhập trong trình duyệt nhúng. Hãy cài Google Chrome trên máy để app tự đăng nhập, hoặc đăng nhập thủ công trong khung Flow.',
+          )
+          return
+        }
+        this.finish(job, 'error', reason)
         return
       }
       if (step === 'wait') {
