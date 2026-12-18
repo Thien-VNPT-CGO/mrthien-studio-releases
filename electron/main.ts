@@ -33,6 +33,7 @@ import { launcher } from './services/launcher.service'
 import { updater } from './services/updater.service'
 import { flowViews } from './services/flow-view.service'
 import { googleLogin } from './services/google-login.service'
+import { toolLogin } from './services/tool-login.service'
 import { catalog, catalogRunId, listZipEntries } from './services/catalog.service'
 import { embedTools } from './services/embed.service'
 import { initLicense, lic } from './services/license.provider'
@@ -688,6 +689,7 @@ if (!app.requestSingleInstanceLock()) {
       (id) => send('flow:closed', id),
     )
     googleLogin.onStatus((st) => send('flow:login', st))
+    toolLogin.onStatus((st) => send('flow:login', st))
     embedTools.attach(
       win!,
       (st) => send('embed:state', st),

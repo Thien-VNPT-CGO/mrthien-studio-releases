@@ -82,6 +82,10 @@ export interface GoogleAccount {
   password: string
   /** Khóa bí mật TOTP (Base32) — điền nếu tài khoản Google có bật xác thực 2 lớp */
   totpSecret: string
+  /** Tên đăng nhập của công cụ bên trong Google Flow (để trống = dùng email Google) */
+  toolUsername?: string
+  /** Mật khẩu của công cụ bên trong Google Flow (để trống = dùng mật khẩu Google) */
+  toolPassword?: string
   note: string
   enabled: boolean
   createdAt: number
@@ -91,11 +95,16 @@ export interface GoogleAccount {
   lastStatus?: string | null
 }
 
-export type GoogleAccountInput = Pick<GoogleAccount, 'email' | 'password' | 'totpSecret' | 'note' | 'enabled'>
+export type GoogleAccountInput = Pick<
+  GoogleAccount,
+  'email' | 'password' | 'totpSecret' | 'toolUsername' | 'toolPassword' | 'note' | 'enabled'
+>
 
-/** Trạng thái tự động đăng nhập Google của một khung Flow */
+/** Trạng thái tự động đăng nhập Google / công cụ bên trong của một khung Flow */
 export interface FlowLoginState {
   id: string
+  /** Loại đăng nhập: Google (mặc định) hoặc công cụ bên trong Flow */
+  kind?: 'google' | 'tool'
   state: 'running' | 'success' | 'error' | 'skipped'
   email?: string
   message?: string

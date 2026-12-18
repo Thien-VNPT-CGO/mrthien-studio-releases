@@ -15,6 +15,7 @@ import type { FlowLayoutRect, FlowNavAction, FlowViewState, Result } from '../..
 import { db } from '../database/db'
 import { chromeLogin } from './chrome-login.service'
 import { googleLogin } from './google-login.service'
+import { toolLogin } from './tool-login.service'
 
 const fail = <T>(code: 'NOT_FOUND' | 'BAD_INPUT', error: string): Result<T> => ({ ok: false, code, error })
 
@@ -229,6 +230,8 @@ class FlowViewService {
     // Chưa có phiên Google (hoặc phiên hết hạn): chọn ngẫu nhiên tài khoản Admin đã lưu để tự đăng nhập
     const flowUrl = profile.url || db.get().settings.defaultFlowUrl
     googleLogin.start(id, wc, flowUrl)
+    // Tự đăng nhập màn hình "XÁC THỰC TRUY CẬP" của công cụ nằm trong iframe Flow
+    toolLogin.start(id, wc)
     void wc.loadURL(flowUrl).catch(() => undefined)
     db.update(() => (profile.lastOpenedAt = Date.now()))
     db.log('chrome', `Mở Flow nhúng "${profile.name}"`)
@@ -237,6 +240,7 @@ class FlowViewService {
 
   close(id: string): void {
     googleLogin.cancel(id)
+    toolLogin.cancel(id)
     const e = this.views.get(id)
     if (!e) return
     this.views.delete(id)

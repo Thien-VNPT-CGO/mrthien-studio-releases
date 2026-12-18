@@ -67,7 +67,19 @@ type Listener = (s: FlowLoginState) => void
 
 class GoogleLoginService {
   private jobs = new Map<string, Job>()
+  /** Tài khoản Google đã dùng cho từng khung Flow (để công cụ bên trong dùng đúng cặp tài khoản) */
+  private viewAccounts = new Map<string, GoogleAccount>()
   private listener: Listener = () => undefined
+
+  /** Tài khoản Google đã gán cho khung Flow (nếu đã chọn trong phiên này) */
+  accountFor(id: string): GoogleAccount | null {
+    return this.viewAccounts.get(id) ?? null
+  }
+
+  private setAccount(job: Job, account: GoogleAccount): void {
+    job.account = account
+    this.viewAccounts.set(job.id, account)
+  }
 
   onStatus(cb: Listener): void {
     this.listener = cb
@@ -117,6 +129,7 @@ class GoogleLoginService {
   cancel(id: string): void {
     const job = this.jobs.get(id)
     if (job) this.dispose(job)
+    this.viewAccounts.delete(id)
   }
 
   private dispose(job: Job): void {
@@ -191,7 +204,7 @@ class GoogleLoginService {
       this.finish(job, 'error', NO_ACCOUNT_MSG)
       return
     }
-    job.account = account
+    this.setAccount(job, account)
     await this.runChromeLogin(job, account)
   }
 
@@ -277,12 +290,13 @@ class GoogleLoginService {
       }
       // Máy chưa cài Chrome: bấm nút "Tạo bằng Google Flow" để sang trang đăng nhập Google (best-effort)
       if (!job.account) {
-        job.account = pickRandomGoogleAccount(lic().googleAccountsForLogin())
-        if (!job.account) {
+        const picked = pickRandomGoogleAccount(lic().googleAccountsForLogin())
+        if (!picked) {
           if (now - job.startedAt < ACCOUNTS_GRACE_MS) return
           this.finish(job, 'skipped', '')
           return
         }
+        this.setAccount(job, picked)
       }
       job.busy = true
       try {
@@ -308,16 +322,18 @@ class GoogleLoginService {
       }
       return
     }
-    if (!job.account) {
-      job.account = pickRandomGoogleAccount(lic().googleAccountsForLogin())
-      if (!job.account) {
+    let account = job.account
+    if (!account) {
+      const picked = pickRandomGoogleAccount(lic().googleAccountsForLogin())
+      if (!picked) {
         // Có thể bản online chưa kịp đồng bộ danh sách: chờ thêm một chút; quá hạn báo rõ thiếu tài khoản
         if (now - job.startedAt < ACCOUNTS_GRACE_MS) return
         this.finish(job, 'error', NO_ACCOUNT_MSG)
         return
       }
+      this.setAccount(job, picked)
+      account = picked
     }
-    const account = job.account
     job.busy = true
     try {
       let code = ''

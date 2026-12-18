@@ -29,6 +29,8 @@ export function sanitizeGoogleAccounts(input: unknown): GoogleAccount[] {
         .toUpperCase()
         .replace(/[^A-Z2-7]/g, '')
         .slice(0, 64),
+      toolUsername: String(a.toolUsername ?? '').trim().slice(0, 200),
+      toolPassword: String(a.toolPassword ?? '').slice(0, 256),
       note: String(a.note ?? '').slice(0, 200),
       enabled: a.enabled !== false,
       createdAt: typeof a.createdAt === 'number' && Number.isFinite(a.createdAt) ? a.createdAt : Date.now(),

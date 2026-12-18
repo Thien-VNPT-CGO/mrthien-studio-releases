@@ -26,11 +26,21 @@ interface FormState {
   email: string
   password: string
   totpSecret: string
+  toolUsername: string
+  toolPassword: string
   note: string
   enabled: boolean
 }
 
-const EMPTY_FORM: FormState = { email: '', password: '', totpSecret: '', note: '', enabled: true }
+const EMPTY_FORM: FormState = {
+  email: '',
+  password: '',
+  totpSecret: '',
+  toolUsername: '',
+  toolPassword: '',
+  note: '',
+  enabled: true,
+}
 
 const genId = () =>
   typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -74,6 +84,7 @@ export default function GoogleAccountsAdmin() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [form, setForm] = useState<FormState>(EMPTY_FORM)
   const [showFormPw, setShowFormPw] = useState(false)
+  const [showToolPw, setShowToolPw] = useState(false)
   const [formErr, setFormErr] = useState<string | null>(null)
 
   const load = useCallback(async () => {
@@ -108,7 +119,7 @@ export default function GoogleAccountsAdmin() {
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase()
     if (!s) return accounts
-    return accounts.filter((a) => `${a.email} ${a.note}`.toLowerCase().includes(s))
+    return accounts.filter((a) => `${a.email} ${a.toolUsername ?? ''} ${a.note}`.toLowerCase().includes(s))
   }, [accounts, q])
 
   const stats = useMemo(() => {
@@ -127,14 +138,24 @@ export default function GoogleAccountsAdmin() {
     setEditingId(null)
     setForm(EMPTY_FORM)
     setShowFormPw(false)
+    setShowToolPw(false)
     setFormErr(null)
     setFormOpen(true)
   }
 
   const openEdit = (a: GoogleAccount) => {
     setEditingId(a.id)
-    setForm({ email: a.email, password: a.password, totpSecret: a.totpSecret, note: a.note, enabled: a.enabled })
+    setForm({
+      email: a.email,
+      password: a.password,
+      totpSecret: a.totpSecret,
+      toolUsername: a.toolUsername ?? '',
+      toolPassword: a.toolPassword ?? '',
+      note: a.note,
+      enabled: a.enabled,
+    })
     setShowFormPw(false)
+    setShowToolPw(false)
     setFormErr(null)
     setFormOpen(true)
   }
@@ -143,6 +164,8 @@ export default function GoogleAccountsAdmin() {
     const email = form.email.trim()
     const password = form.password
     const totpSecret = form.totpSecret.toUpperCase().replace(/[^A-Z2-7]/g, '').slice(0, 64)
+    const toolUsername = form.toolUsername.trim().slice(0, 200)
+    const toolPassword = form.toolPassword.slice(0, 256)
     const note = form.note.trim().slice(0, 200)
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setFormErr('Email Google không hợp lệ.')
     if (!password) return setFormErr('Vui lòng nhập mật khẩu Google.')
@@ -155,7 +178,9 @@ export default function GoogleAccountsAdmin() {
 
     const next: GoogleAccount[] = editingId
       ? accounts.map((a) =>
-          a.id === editingId ? { ...a, email, password, totpSecret, note, enabled: form.enabled } : a,
+          a.id === editingId
+            ? { ...a, email, password, totpSecret, toolUsername, toolPassword, note, enabled: form.enabled }
+            : a,
         )
       : [
           ...accounts,
@@ -164,6 +189,8 @@ export default function GoogleAccountsAdmin() {
             email,
             password,
             totpSecret,
+            toolUsername,
+            toolPassword,
             note,
             enabled: form.enabled,
             createdAt: Date.now(),
@@ -250,6 +277,11 @@ export default function GoogleAccountsAdmin() {
                   trang đăng nhập Google. Profile đã có phiên Google thì giữ nguyên, không đăng nhập lại.
                 </p>
                 <p>
+                  <b className="text-ink">Tự đăng nhập công cụ trong Flow:</b> nếu công cụ hiện màn hình “XÁC THỰC TRUY CẬP”
+                  (ô TÊN ĐĂNG NHẬP / MẬT KHẨU), app tự điền <b>tài khoản công cụ</b> đã khai báo (nếu để trống sẽ dùng
+                  email/mật khẩu Google của tài khoản đó) rồi bấm ĐĂNG NHẬP. Sai tài khoản sẽ báo lỗi trong khung Flow.
+                </p>
+                <p>
                   <b className="text-ink">Lưu ý bảo mật &amp; rủi ro:</b> mật khẩu Google được lưu trong dữ liệu bản quyền và (ở
                   chế độ online) gửi xuống máy khách đã kích hoạt hợp lệ để điền tự động — hãy dùng{' '}
                   <b>tài khoản Google chuyên dụng</b>, bật 2FA/TOTP và không dùng tài khoản chính. Google có thể chặn đăng nhập
@@ -322,6 +354,14 @@ export default function GoogleAccountsAdmin() {
                               <ShieldCheck size={11} /> 2FA / TOTP
                             </span>
                           )}
+                          {(a.toolUsername || a.toolPassword) && (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold border border-sky-400/40 bg-sky-400/10 text-sky-400"
+                              title="Tài khoản tự động đăng nhập công cụ bên trong Google Flow"
+                            >
+                              <KeyRound size={11} /> TK công cụ
+                            </span>
+                          )}
                           {a.note && <span className="text-[11px] text-ink-muted truncate max-w-[240px]">· {a.note}</span>}
                         </div>
                         <div className="mt-1.5 flex items-center gap-2 text-xs">
@@ -337,6 +377,19 @@ export default function GoogleAccountsAdmin() {
                             {shown ? <EyeOff size={13} /> : <Eye size={13} />}
                           </button>
                         </div>
+                        {(a.toolUsername || a.toolPassword) && (
+                          <div className="mt-1 flex items-center gap-2 text-xs">
+                            <span className="text-ink-muted">Công cụ:</span>
+                            <span className="font-mono text-ink-body break-all select-text">
+                              {a.toolUsername || a.email} /{' '}
+                              {shown
+                                ? a.toolPassword || a.password
+                                : '•'.repeat(
+                                    Math.min(12, Math.max(6, (a.toolPassword || a.password).length)),
+                                  )}
+                            </span>
+                          </div>
+                        )}
                         <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-ink-muted">
                           <span>
                             Dùng tự động: <b className="text-ink-body">{a.useCount ?? 0}</b> lần
@@ -395,7 +448,7 @@ export default function GoogleAccountsAdmin() {
 
           <p className="text-[11px] text-ink-muted leading-relaxed">
             {accounts.length > 0
-              ? 'Mỗi lần mở profile Flow mới, app chọn ngẫu nhiên một tài khoản đang bật (và có mật khẩu) để điền đăng nhập — tài khoản có mã TOTP sẽ tự sinh mã 6 số. Mã 2FA/TOTP là khóa bí mật Base32 (16–64 ký tự) lấy khi thiết lập ứng dụng Authenticator cho tài khoản Google đó.'
+              ? 'Mỗi lần mở profile Flow mới, app chọn ngẫu nhiên một tài khoản đang bật (và có mật khẩu) để điền đăng nhập — tài khoản có mã TOTP sẽ tự sinh mã 6 số. Phần "Tài khoản công cụ" (tuỳ chọn) dùng để tự đăng nhập màn hình XÁC THỰC TRUY CẬP của công cụ bên trong Flow. Mã 2FA/TOTP là khóa bí mật Base32 (16–64 ký tự) lấy khi thiết lập ứng dụng Authenticator cho tài khoản Google đó.'
               : 'Khi thêm tài khoản, các thay đổi được lưu ngay vào dữ liệu bản quyền (online: đồng bộ cho mọi máy khách; offline: lưu trên máy này).'}
           </p>
         </div>
@@ -487,6 +540,52 @@ export default function GoogleAccountsAdmin() {
               value={form.note}
               onChange={(e) => setForm({ ...form, note: e.target.value })}
             />
+          </div>
+          <div className="rounded-xl border border-line bg-base p-3.5 space-y-3">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+              <KeyRound size={13} className="text-brand" /> Tài khoản công cụ bên trong Google Flow (tuỳ chọn)
+            </div>
+            <p className="text-[11px] text-ink-muted leading-relaxed">
+              Dùng để tự động điền màn hình “XÁC THỰC TRUY CẬP” (TÊN ĐĂNG NHẬP / MẬT KHẨU) của công cụ trong iframe Flow. Để trống
+              cả hai ô nếu công cụ dùng chung email/mật khẩu Google ở trên.
+            </p>
+            <div>
+              <label className="label">Tên đăng nhập công cụ</label>
+              <input
+                className="input"
+                autoComplete="off"
+                placeholder="Để trống = dùng Email Google"
+                value={form.toolUsername}
+                onChange={(e) => {
+                  setForm({ ...form, toolUsername: e.target.value })
+                  setFormErr(null)
+                }}
+              />
+            </div>
+            <div>
+              <label className="label">Mật khẩu công cụ</label>
+              <div className="relative">
+                <input
+                  className="input pr-10"
+                  type={showToolPw ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  placeholder="Để trống = dùng mật khẩu Google"
+                  value={form.toolPassword}
+                  onChange={(e) => {
+                    setForm({ ...form, toolPassword: e.target.value })
+                    setFormErr(null)
+                  }}
+                />
+                <button
+                  type="button"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink"
+                  title={showToolPw ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                  onClick={() => setShowToolPw((v) => !v)}
+                >
+                  {showToolPw ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              </div>
+            </div>
           </div>
           <button
             type="button"

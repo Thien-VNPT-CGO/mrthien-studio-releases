@@ -622,6 +622,8 @@ export class RemoteLicenseService {
           email: a.email,
           password: a.password,
           totpSecret: a.totpSecret,
+          toolUsername: a.toolUsername ?? '',
+          toolPassword: a.toolPassword ?? '',
           note: a.note,
           enabled: a.enabled,
           createdAt: a.createdAt,

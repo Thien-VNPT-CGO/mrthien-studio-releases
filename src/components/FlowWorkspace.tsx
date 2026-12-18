@@ -300,9 +300,12 @@ function FlowPane({
           {login.state === 'success' && <CheckCircle2 size={12} className="shrink-0" />}
           {login.state === 'error' && <AlertTriangle size={12} className="shrink-0" />}
           <span className="truncate">
-            {login.state === 'running' && 'Tự động đăng nhập Google'}
-            {login.state === 'success' && 'Đã tự động đăng nhập Google'}
-            {login.state === 'error' && 'Tự động đăng nhập Google thất bại'}
+            {login.state === 'running' &&
+              (login.kind === 'tool' ? 'Đang tự động đăng nhập công cụ' : 'Đang tự động đăng nhập Google')}
+            {login.state === 'success' &&
+              (login.kind === 'tool' ? 'Đã tự động đăng nhập công cụ' : 'Đã tự động đăng nhập Google')}
+            {login.state === 'error' &&
+              (login.kind === 'tool' ? 'Tự động đăng nhập công cụ thất bại' : 'Tự động đăng nhập Google thất bại')}
             {login.email ? ` (${login.email})` : ''}
             {login.message && login.state !== 'running' ? ` — ${login.message}` : '…'}
           </span>

@@ -325,11 +325,12 @@ check('lockout after 10 wrong attempts', !locked.ok && locked.error.includes('15
   check('google: wrong admin secret cannot set', !(await rpc(db, 'adm_google_accounts_set', { p_secret: 'sai', p_hwid: HW_ADMIN, p_accounts: [] })).ok)
   check('google: non-array rejected', (await A2('adm_google_accounts_set', { p_accounts: { bad: true } })).code === 'BAD_INPUT')
   const set1 = await A2('adm_google_accounts_set', { p_accounts: [
-    { id: 'a1', email: 'acc1@gmail.com', password: 'pw1', totpSecret: 'jbsw y3dp ehpk 3pxp', note: 'tk 1', enabled: true, createdAt: 1700000000000 },
+    { id: 'a1', email: 'acc1@gmail.com', password: 'pw1', totpSecret: 'jbsw y3dp ehpk 3pxp', toolUsername: 'congcu1', toolPassword: 'mk-cong-cu', note: 'tk 1', enabled: true, createdAt: 1700000000000 },
     { id: 'a2', email: 'acc2@gmail.com', password: 'pw2', totpSecret: '', note: '', enabled: true, createdAt: 1700000000001 },
     { id: 'a3', email: 'acc3@gmail.com', password: 'pw3', totpSecret: '', note: 'tắt', enabled: false, createdAt: 1700000000002 },
   ] })
   check('google: admin saves accounts, TOTP normalized', set1.ok && set1.data.length === 3 && set1.data[0].totpSecret === 'JBSWY3DPEHPK3PXP' && set1.data[2].enabled === false, set1)
+  check('google: tool login fields preserved', set1.ok && set1.data[0].toolUsername === 'congcu1' && set1.data[0].toolPassword === 'mk-cong-cu' && set1.data[1].toolUsername === '' && set1.data[1].toolPassword === '', set1.data && set1.data[0])
   check('google: duplicate email rejected', (await A2('adm_google_accounts_set', { p_accounts: [
     { email: 'dup@gmail.com', password: '1', enabled: true }, { email: 'DUP@gmail.com', password: '2', enabled: true },
   ] })).code === 'BAD_INPUT')
@@ -344,6 +345,7 @@ check('lockout after 10 wrong attempts', !locked.ok && locked.error.includes('15
   check('google: activated customer key', act.ok, act)
   const lg = await rpc(db, 'lic_google_accounts', { p_key: accKeys[0], p_hwid: HW_G, p_token: act.data.token })
   check('google: customer gets only enabled accounts', lg.ok && lg.data.length === 2 && lg.data.every((a) => a.enabled === true && a.password) && !lg.data.some((a) => a.email === 'acc3@gmail.com'), lg)
+  check('google: customer gets tool login fields', lg.ok && lg.data.some((a) => a.email === 'acc1@gmail.com' && a.toolUsername === 'congcu1' && a.toolPassword === 'mk-cong-cu'), lg)
   check('google: customer wrong token rejected', (await rpc(db, 'lic_google_accounts', { p_key: accKeys[0], p_hwid: HW_G, p_token: 'x' })).code === 'SESSION_REPLACED')
   check('google: anon cannot call admin list', !(await rpc(db, 'adm_google_accounts_list', { p_secret: 'sai', p_hwid: HW_ADMIN })).ok)
   let gpriv = null

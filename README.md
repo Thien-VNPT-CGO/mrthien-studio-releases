@@ -91,7 +91,7 @@ Khi app có file `license-server.json` lúc build, mọi kiểm tra bản quyề
 ### Triển khai (khoảng 10 phút, gói Supabase miễn phí là đủ)
 
 1. Tạo project tại https://supabase.com (chọn region Singapore cho nhanh).
-2. Vào **SQL Editor → New query**, dán toàn bộ `server/supabase/schema.sql` rồi bấm **Run**. Project đã chạy `schema.sql` từ trước: chỉ cần dán các file bổ sung còn thiếu trong `server/supabase/` rồi Run — `002_tools.sql`, `003_tool_keys.sql`, `004_admin_2fa.sql`, và **`005_google_accounts.sql`** (tài khoản Google tự động đăng nhập Flow, xem mục 6f).
+2. Vào **SQL Editor → New query**, dán toàn bộ `server/supabase/schema.sql` rồi bấm **Run**. Project đã chạy `schema.sql` từ trước: chỉ cần dán các file bổ sung còn thiếu trong `server/supabase/` rồi Run — `002_tools.sql`, `003_tool_keys.sql`, `004_admin_2fa.sql`, và **`005_google_accounts.sql`** (tài khoản Google tự động đăng nhập Flow, xem mục 6f), **`006_tool_accounts.sql`** (tài khoản công cụ tự động đăng nhập trong Flow).
 3. Đặt mật khẩu Admin server, chạy riêng trong SQL Editor:
    ```sql
    select public.lic_setup_admin('MatKhauAdminCuaBan@2026');
@@ -228,12 +228,13 @@ Dùng cho tool của bên thứ ba mà mỗi máy cần một key. Bạn mua đ�
 
 Áp dụng cho **cả offline và online** (Admin Dashboard → tab **Tài khoản Google**):
 
-- Admin lưu danh sách tài khoản Google: email, mật khẩu, **khóa bí mật TOTP** (Base32, 16–64 ký tự — điền nếu tài khoản Google có bật 2FA), ghi chú, bật/tắt. Xem thống kê số lần dùng tự động / lần dùng gần nhất / lỗi gần nhất trên máy đang mở Admin.
+- Admin lưu danh sách tài khoản Google: email, mật khẩu, **khóa bí mật TOTP** (Base32, 16–64 ký tự — điền nếu tài khoản Google có bật 2FA), **tài khoản công cụ** (`toolUsername` / `toolPassword`, tuỳ chọn — dùng để tự đăng nhập màn hình “XÁC THỰC TRUY CẬP” của công cụ bên trong Google Flow; để trống cả hai thì dùng email/mật khẩu Google), ghi chú, bật/tắt. Xem thống kê số lần dùng tự động / lần dùng gần nhất / lỗi gần nhất trên máy đang mở Admin.
 - Khi khách mở một profile **Google Flow** (khung nhúng `WebContentsView`) mà profile đó **chưa có phiên đăng nhập Google**: app chọn **ngẫu nhiên** một tài khoản đang bật (có mật khẩu) rồi tự đăng nhập bằng **Google Chrome thật** trên máy (vì Google chặn đăng nhập trong trình duyệt nhúng/Electron với thông báo *“Trình duyệt hoặc ứng dụng này có thể không an toàn”*). App mở một cửa sổ Chrome riêng của profile (thư mục dữ liệu `chrome_login\<id>`), tự điền email → mật khẩu → mã 2FA TOTP (nếu có khóa TOTP; Google đang mặc định phương thức khác thì tự chọn *Thử cách khác → Ứng dụng xác thực*), chờ Google chuyển về Flow rồi **chuyển cookie phiên sang khung Flow nhúng** và tải lại Flow — khung Flow đã đăng nhập. Cửa sổ Chrome hiện ra để nếu Google yêu cầu captcha / xác minh thiết bị thì người dùng xử lý ngay trong đó, sau đó app tự tiếp tục. Profile đã có phiên Google thì **giữ nguyên**, không đăng nhập lại. Thanh trạng thái ngay trên khung Flow hiển thị tiến trình / thành công / lỗi. Nếu máy chưa cài Google Chrome, app thử cách cũ (bấm nút đăng nhập ngay trong khung Flow) và báo lỗi rõ ràng nếu Google chặn. Nếu danh sách **Tài khoản Google** đang trống (hoặc tắt hết), khung Flow báo ngay *“Chưa có tài khoản Google nào được bật…”* trên thanh trạng thái thay vì im lặng.
 - Các lần mở profile sau dùng lại thư mục Chrome của profile nên Google nhớ thiết bị, đăng nhập nhanh hơn. Nhiều profile mở cùng lúc sẽ đăng nhập lần lượt (mỗi lúc 1 cửa sổ Chrome).
 - Đây là cơ chế **best-effort**: Google thay đổi giao diện đăng nhập, captcha, xác minh thiết bị hoặc chặn "trình duyệt không an toàn" bất kỳ lúc nào — khi đó khung Flow báo lỗi màu đỏ để người dùng **đăng nhập thủ công** trong khung. Tự động điền mật khẩu có thể **không đúng Điều khoản sử dụng của Google** — hãy dùng tài khoản chuyên dụng, bật 2FA và chấp nhận rủi ro tài khoản bị Google khóa.
+- **Tự đăng nhập công cụ bên trong Flow:** khi trang công cụ (`.../tool/...`) hiện màn hình **“XÁC THỰC TRUY CẬP – ALL IN ONE STUDIO”** (ô TÊN ĐĂNG NHẬP / MẬT KHẨU), app tìm iframe công cụ rồi tự điền **tài khoản công cụ** đã khai báo (ưu tiên tài khoản Google mà khung Flow vừa dùng; nếu tài khoản đó để trống phần công cụ thì dùng tài khoản công cụ của tài khoản khác đang bật; cuối cùng mới dùng email/mật khẩu Google) và bấm **ĐĂNG NHẬP**. Đăng nhập thành công: thanh trạng thái báo *“Đã tự động đăng nhập công cụ”*. Sai tài khoản: công cụ hiện *“Sai tên đăng nhập hoặc mật khẩu.”* và thanh trạng thái báo lỗi màu đỏ (không thử lặp vô hạn, không bấm “TRẢI NGHIỆM BẢN DEMO”). Công cụ không lưu phiên nên mỗi lần tải lại trang công cụ app tự điền lại.
 - **Lưu ý bảo mật:** mật khẩu Google là dữ liệu nhạy cảm. Offline: lưu trong `studio.db` (mã hóa AES-256-GCM, khóa `STORE_SECRET`). Online: lưu trong `lic_config.google_accounts` trên Supabase; khi khách kích hoạt hợp lệ (đúng mã + HWID + token phiên, chưa hết hạn), app khách được gọi `lic_google_accounts` để nhận **các tài khoản đang bật** nhằm tự điền. Vì vậy chỉ nên dùng tài khoản Google phụ/chuyên dụng, không dùng tài khoản chính của bạn.
-- **Online:** đồng bộ danh sách tự động khi mở Flow (tối đa 1 phút gọi lại 1 lần) và sau khi đăng nhập/kích hoạt; Admin sửa danh sách → lưu ngay trên server qua `adm_google_accounts_set` (`adm_google_accounts_list` để xem). Project Supabase cũ: chạy [server/supabase/005_google_accounts.sql](server/supabase/005_google_accounts.sql).
+- **Online:** đồng bộ danh sách tự động khi mở Flow (tối đa 1 phút gọi lại 1 lần) và sau khi đăng nhập/kích hoạt; Admin sửa danh sách → lưu ngay trên server qua `adm_google_accounts_set` (`adm_google_accounts_list` để xem). Project Supabase cũ: chạy [server/supabase/005_google_accounts.sql](server/supabase/005_google_accounts.sql) và [server/supabase/006_tool_accounts.sql](server/supabase/006_tool_accounts.sql) (giữ thêm trường tài khoản công cụ).
 - **Offline:** lưu cục bộ trong `studio.db` trên máy Admin; máy khách cài riêng sẽ không có danh sách này.
 
 ## 6g. Chế độ chỉ hiển thị khung Flow (Toàn màn hình)
@@ -288,7 +289,8 @@ server/
   supabase/003_tool_keys.sql # Bổ sung kho key tool
   supabase/004_admin_2fa.sql # Bổ sung 2FA (TOTP) + phiên Admin cho project đã chạy schema.sql
   supabase/005_google_accounts.sql # Bổ sung tài khoản Google tự động đăng nhập Flow
-  test-server.mjs          # 111 bài kiểm tra SQL (gồm 2FA và tài khoản Google)
+  supabase/006_tool_accounts.sql # Bổ sung tài khoản công cụ bên trong Flow (toolUsername/toolPassword)
+  test-server.mjs          # 113 bài kiểm tra SQL (gồm 2FA và tài khoản Google/công cụ)
 license-server.example.json # Mẫu cấu hình bật chế độ online + tự cập nhật
 scripts/publish-update.mjs # Phát hành bản cập nhật lên GitHub Releases
 ```
