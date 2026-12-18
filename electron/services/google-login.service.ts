@@ -26,6 +26,8 @@ const MAX_DURATION_MS = 600_000
 const MAX_WAIT_TICKS = 25
 /** Chờ tối đa chừng này kể từ lúc mở khung để danh sách tài khoản Google (online) kịp đồng bộ về */
 const ACCOUNTS_GRACE_MS = 8000
+const NO_ACCOUNT_MSG =
+  'Chưa có tài khoản Google nào được bật. Vào Admin → Tài khoản Google để thêm email, mật khẩu (và khóa TOTP nếu có).'
 const MAX_STEPS: Record<string, number> = { launch: 6, email: 4, password: 4, totp: 4, twofa: 8, chooser: 3, consent: 6 }
 /** Chờ tối đa chừng này nhịp không thấy nút đăng nhập / form Google trên trang Flow => coi như đã có phiên đăng nhập */
 const MAX_IDLE_TICKS = 6
@@ -160,6 +162,12 @@ class GoogleLoginService {
 
   /** Chọn tài khoản Google đang bật; chờ thêm một chút để bản online kịp đồng bộ danh sách */
   private async pickAccount(job: Job): Promise<GoogleAccount | null> {
+    // Tự đồng bộ danh sách từ server (online) thay vì phụ thuộc vào thứ tự gọi flow:open
+    try {
+      await lic().syncGoogleAccounts()
+    } catch {
+      /* lỗi mạng: dùng danh sách đã lưu */
+    }
     for (;;) {
       if (job.done) return null
       const acc = pickRandomGoogleAccount(lic().googleAccountsForLogin())
@@ -178,7 +186,11 @@ class GoogleLoginService {
       /* không đọc được cookie: vẫn thử đăng nhập */
     }
     const account = await this.pickAccount(job)
-    if (!account || job.done) return
+    if (job.done) return
+    if (!account) {
+      this.finish(job, 'error', NO_ACCOUNT_MSG)
+      return
+    }
     job.account = account
     await this.runChromeLogin(job, account)
   }
@@ -299,9 +311,9 @@ class GoogleLoginService {
     if (!job.account) {
       job.account = pickRandomGoogleAccount(lic().googleAccountsForLogin())
       if (!job.account) {
-        // Có thể bản online chưa kịp đồng bộ danh sách: chờ thêm một chút; quá hạn coi như chưa cấu hình
+        // Có thể bản online chưa kịp đồng bộ danh sách: chờ thêm một chút; quá hạn báo rõ thiếu tài khoản
         if (now - job.startedAt < ACCOUNTS_GRACE_MS) return
-        this.finish(job, 'skipped', '')
+        this.finish(job, 'error', NO_ACCOUNT_MSG)
         return
       }
     }

@@ -109,6 +109,7 @@ export class RemoteLicenseService {
   private hwid = ''
   private syncing: Promise<void> | null = null
   private accountsSyncedAt = 0
+  private accountsSyncing: Promise<void> | null = null
 
   constructor(private cfg: ServerConfig) {}
 
@@ -275,23 +276,39 @@ export class RemoteLicenseService {
   }
 
   /** Lấy danh sách tài khoản Google tự động đăng nhập từ server (admin: đầy đủ, khách: tài khoản đang bật) */
-  private async refreshGoogleAccountsCache(): Promise<void> {
-    this.accountsSyncedAt = Date.now()
+  private refreshGoogleAccountsCache(): Promise<void> {
+    if (this.accountsSyncing) return this.accountsSyncing
+    this.accountsSyncing = this.doRefreshGoogleAccountsCache().finally(() => {
+      this.accountsSyncing = null
+    })
+    return this.accountsSyncing
+  }
+
+  private async doRefreshGoogleAccountsCache(): Promise<void> {
     const d = db.get()
     if (!d.session.mode) return
+    let ok = false
     if (this.adminSecret() && (d.session.mode === 'admin' || d.remote.info?.role === 'admin')) {
       const r = await this.rpc<GoogleAccount[]>('adm_google_accounts_list', this.adminArgs())
-      if (r.ok) db.update((x) => (x.remote.googleAccounts = r.data))
-      return
-    }
-    if (d.session.mode === 'license' && d.remote.key && d.remote.token) {
+      if (r.ok) {
+        db.update((x) => (x.remote.googleAccounts = r.data))
+        ok = true
+      }
+    } else if (d.session.mode === 'license' && d.remote.key && d.remote.token) {
       const r = await this.rpc<GoogleAccount[]>('lic_google_accounts', {
         p_key: d.remote.key,
         p_hwid: this.hwid,
         p_token: d.remote.token,
       })
-      if (r.ok) db.update((x) => (x.remote.googleAccounts = r.data))
+      if (r.ok) {
+        db.update((x) => (x.remote.googleAccounts = r.data))
+        ok = true
+      }
+    } else {
+      ok = true
     }
+    // Chỉ tính là đã đồng bộ khi thành công; lỗi mạng thì cho phép thử lại ngay lần sau
+    this.accountsSyncedAt = ok ? Date.now() : 0
   }
 
   /** Bảo đảm danh sách tài khoản Google tự động đăng nhập đã đồng bộ (tối đa 1 phút gọi lại 1 lần) */
